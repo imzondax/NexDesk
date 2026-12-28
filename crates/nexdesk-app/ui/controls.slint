@@ -1,0 +1,482 @@
+// NexDesk, KG Tech
+import { Palette, ScrollView } from "std-widgets.slint";
+import { Tokens, Icons } from "tokens.slint";
+
+export enum Status { none, busy, retry, live, bad }
+
+// Where keyboard focus went, so that a scrolling page can follow it.
+global Reveal {
+    in-out property <length> x;
+    in-out property <length> top;
+    in-out property <length> bottom;
+    in-out property <int> count;
+    public function show(x: length, y: length, height: length) {
+        self.x = x;
+        top = y;
+        bottom = y + height;
+        count += 1;
+    }
+}
+
+export component Page inherits ScrollView {
+    property <int> count: Reveal.count;
+    changed count => {
+        if (Reveal.x >= self.absolute-position.x) {
+            if (Reveal.top < self.absolute-position.y + 8px) {
+                self.content-y = min(0px, self.content-y + self.absolute-position.y + 8px - Reveal.top);
+            } else if (Reveal.bottom > self.absolute-position.y + self.height - 8px) {
+                self.content-y -= Reveal.bottom - self.absolute-position.y - self.height + 8px;
+            }
+        }
+    }
+}
+
+export component Icon inherits Rectangle {
+    in property <string> d;
+    in property <brush> ink: Tokens.text;
+    in property <bool> filled;
+    in property <length> size: 16px;
+    width: size;
+    height: size;
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 16;
+        viewbox-height: 16;
+        commands: root.d;
+        stroke: root.ink;
+        stroke-width: 1.3px * (root.size / 16px);
+        stroke-line-cap: round;
+        fill: root.filled ? root.ink : transparent;
+    }
+}
+
+export component Label inherits Text {
+    color: Tokens.text;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+export component Note inherits Text {
+    color: Tokens.text-2;
+    font-size: 13px;
+    wrap: word-wrap;
+}
+
+export component Heading inherits Text {
+    color: Tokens.text;
+    font-family: Tokens.display-font;
+    font-size: 16px;
+    font-weight: 600;
+    accessible-role: text;
+}
+
+// Status is shown by shape as well as colour.
+export component Dot inherits Rectangle {
+    in property <Status> status;
+    in property <length> size: 9px;
+    property <angle> turn: Tokens.motion ? 360deg * mod(animation-tick(), 900ms) / 900ms : 0deg;
+    width: size + 2px;
+    height: size + 2px;
+    accessible-role: image;
+    accessible-label: status == Status.live ? @tr("Connected")
+        : status == Status.busy ? @tr("Connecting")
+        : status == Status.retry ? @tr("Reconnecting")
+        : status == Status.bad ? @tr("Failed") : @tr("Not connected");
+    if root.status == Status.none || root.status == Status.live: Rectangle {
+        width: root.size;
+        height: root.size;
+        border-radius: self.width / 2;
+        border-width: 2px;
+        border-color: root.status == Status.live ? Tokens.accent : Tokens.line-strong;
+        background: root.status == Status.live ? Tokens.accent : transparent;
+    }
+    if root.status == Status.bad: Path {
+        viewbox-width: 10;
+        viewbox-height: 10;
+        commands: "M5 0L10 5L5 10L0 5Z";
+        fill: Tokens.bad;
+    }
+    if root.status == Status.busy || root.status == Status.retry: Path {
+        viewbox-width: 10;
+        viewbox-height: 10;
+        stroke: Tokens.warn;
+        stroke-width: root.size / 4.5;
+        MoveTo { x: 5 + 4 * cos(root.turn); y: 5 + 4 * sin(root.turn); }
+        ArcTo {
+            x: 5 + 4 * cos(root.turn + 270deg);
+            y: 5 + 4 * sin(root.turn + 270deg);
+            radius-x: 4;
+            radius-y: 4;
+            large-arc: true;
+            sweep: true;
+        }
+    }
+}
+
+// The base of everything that can be pressed, by mouse, keyboard or screen reader.
+export component Press inherits Rectangle {
+    in property <string> label;
+    in property <bool> tab-stop: true;
+    out property <bool> hover: touch.has-hover;
+    out property <bool> focused: keys.has-focus && keys.by-key;
+    callback clicked();
+    callback double-clicked();
+    forward-focus: keys;
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { root.clicked(); }
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+        double-clicked => { root.double-clicked(); }
+    }
+    keys := FocusScope {
+        in-out property <bool> by-key;
+        focus-on-click: false;
+        focus-on-tab-navigation: root.tab-stop;
+        focus-gained(reason) => {
+            self.by-key = reason != FocusReason.pointer-click;
+            Reveal.show(root.absolute-position.x, root.absolute-position.y, root.height);
+        }
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == Key.Space) {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
+    @children
+    if root.focused: Rectangle {
+        x: -2px;
+        y: -2px;
+        width: root.width + 4px;
+        height: root.height + 4px;
+        border-radius: root.border-radius + 2px;
+        border-width: 2px;
+        border-color: Tokens.accent;
+    }
+}
+
+export enum Look { normal, primary, ghost, danger, ghost-danger, solid-danger }
+
+export component Button inherits Press {
+    in property <string> text;
+    in property <string> icon;
+    in property <bool> icon-filled;
+    in property <length> icon-size: 16px;
+    in property <Look> look;
+    in property <color> ink: look == Look.primary ? Tokens.on-accent
+        : look == Look.solid-danger ? Tokens.on-bad
+        : look == Look.danger || look == Look.ghost-danger ? Tokens.bad : Tokens.text;
+    property <bool> flat: look == Look.ghost || look == Look.ghost-danger;
+    property <color> base: look == Look.primary ? Tokens.accent
+        : look == Look.solid-danger ? Tokens.bad : flat ? transparent : Tokens.raised;
+    label: text;
+    height: 34px;
+    horizontal-stretch: 0;
+    border-radius: Tokens.control;
+    border-width: look == Look.normal || look == Look.danger ? 1px : 0px;
+    border-color: Tokens.line;
+    background: base;
+    Rectangle {
+        border-radius: root.border-radius;
+        background: root.hover ? Tokens.hover : transparent;
+        animate background { duration: Tokens.quick; }
+    }
+    HorizontalLayout {
+        padding-left: root.text == "" ? 9px : 14px;
+        padding-right: self.padding-left;
+        spacing: 8px;
+        alignment: center;
+        if root.icon != "": VerticalLayout {
+            alignment: center;
+            Icon { d: root.icon; ink: root.ink; filled: root.icon-filled; size: root.icon-size; }
+        }
+        if root.text != "": Label {
+            text: root.text;
+            color: root.ink;
+            overflow: clip;
+            font-weight: root.look == Look.primary || root.look == Look.solid-danger ? 600 : 400;
+        }
+    }
+}
+
+export component Input inherits Rectangle {
+    in property <string> label;
+    in property <string> placeholder;
+    in property <string> icon;
+    in property <bool> mono;
+    in property <InputType> input-type;
+    in-out property <string> text <=> input.text;
+    out property <bool> typing: input.has-focus;
+    callback edited();
+    forward-focus: input;
+    height: 36px;
+    min-width: 80px;
+    horizontal-stretch: 1;
+    border-radius: Tokens.control;
+    border-width: input.has-focus ? 2px : 1px;
+    border-color: input.has-focus ? Tokens.accent : Tokens.line-strong;
+    background: Tokens.surface;
+    TouchArea {
+        mouse-cursor: MouseCursor.text;
+        clicked => { input.focus(); }
+    }
+    ContextMenuArea {
+        Menu {
+            MenuItem { title: @tr("Cut"); activated => { input.cut(); } }
+            MenuItem { title: @tr("Copy"); activated => { input.copy(); } }
+            MenuItem { title: @tr("Paste"); activated => { input.paste(); } }
+            MenuItem { title: @tr("Select all"); activated => { input.select-all(); } }
+        }
+        if root.icon != "": Icon { x: 10px; d: root.icon; ink: Tokens.text-2; }
+        box := Rectangle {
+            x: root.icon != "" ? 34px : 12px;
+            width: root.width - self.x - 12px;
+            clip: true;
+            if input.text == "" && input.preedit-text == "": Label {
+                x: 0px;
+                width: 100%;
+                height: 100%;
+                text: root.placeholder;
+                color: Tokens.text-2;
+                font-family: input.font-family;
+                accessible-role: none;
+            }
+            input := TextInput {
+                property <length> scroll;
+                x: min(0px, max(box.width - self.width - self.text-cursor-width, self.scroll));
+                width: max(box.width - self.text-cursor-width, self.preferred-width);
+                height: 100%;
+                vertical-alignment: center;
+                single-line: true;
+                input-type: root.input-type;
+                color: Tokens.text;
+                selection-background-color: Tokens.accent;
+                selection-foreground-color: Tokens.on-accent;
+                font-family: root.mono ? Tokens.mono : Tokens.font;
+                font-size: root.mono ? 13px : 14px;
+                accessible-role: text-input;
+                accessible-label: root.label;
+                accessible-placeholder-text: root.placeholder;
+                accessible-value <=> self.text;
+                accessible-action-set-value(value) => { self.text = value; root.edited(); }
+                edited => { root.edited(); }
+                changed has-focus => {
+                    if (self.has-focus) {
+                        Reveal.show(root.absolute-position.x, root.absolute-position.y, root.height);
+                    }
+                }
+                cursor-position-changed(position) => {
+                    if (position.x + self.scroll < 0px) {
+                        self.scroll = -position.x;
+                    } else if (position.x + self.scroll > box.width - self.text-cursor-width) {
+                        self.scroll = box.width - position.x - self.text-cursor-width;
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component Field inherits VerticalLayout {
+    in property <string> label;
+    in property <string> placeholder;
+    in property <string> problem;
+    in property <bool> mono;
+    in property <InputType> input-type;
+    in-out property <string> text <=> input.text;
+    forward-focus: input;
+    horizontal-stretch: 1;
+    spacing: 6px;
+    alignment: start;
+    Label { text: root.label; font-size: 13px; font-weight: 600; }
+    input := Input {
+        label: root.label;
+        placeholder: root.placeholder;
+        mono: root.mono;
+        input-type: root.input-type;
+    }
+    if root.problem != "": Note { text: root.problem; color: Tokens.bad; }
+}
+
+export component Switch inherits Press {
+    in-out property <bool> checked;
+    callback toggled();
+    width: 40px;
+    height: 20px;
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: checked ? Tokens.accent : Tokens.line-strong;
+    background: checked ? Tokens.accent : Tokens.surface;
+    accessible-role: switch;
+    accessible-checkable: true;
+    accessible-checked: checked;
+    clicked => { checked = !checked; toggled(); }
+    Rectangle {
+        x: root.checked ? 24px : 4px;
+        width: 12px;
+        height: 12px;
+        border-radius: 6px;
+        background: root.checked ? Tokens.on-accent : Tokens.line-strong;
+        animate x { duration: Tokens.quick; }
+    }
+}
+
+export component Segments inherits Rectangle {
+    in property <[string]> labels;
+    in property <int> current;
+    callback picked(int);
+    height: 38px;
+    horizontal-stretch: 0;
+    border-radius: 13px;
+    background: Tokens.sunken;
+    HorizontalLayout {
+        padding: 3px;
+        spacing: 2px;
+        for label[i] in root.labels: Press {
+            label: label;
+            accessible-role: radio-button;
+            accessible-checkable: true;
+            accessible-checked: i == root.current;
+            border-radius: 10px;
+            border-width: i == root.current ? 1px : 0px;
+            border-color: Tokens.line;
+            background: i == root.current ? Tokens.raised : self.hover ? Tokens.hover : transparent;
+            clicked => { root.picked(i); }
+            HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 14px;
+                Label { text: label; font-weight: i == root.current ? 600 : 400; }
+            }
+        }
+    }
+}
+
+export component NavItem inherits Press {
+    in property <string> icon;
+    in property <string> count;
+    in property <bool> current;
+    in property <bool> wide: true;
+    height: 36px;
+    border-radius: Tokens.control;
+    background: current ? Tokens.accent-soft : self.hover ? Tokens.hover : transparent;
+    animate background { duration: Tokens.quick; }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 12px;
+        if root.icon != "": VerticalLayout {
+            alignment: center;
+            Icon { d: root.icon; ink: root.current ? Tokens.accent-text : Tokens.text; }
+        }
+        if root.wide: Label {
+            text: root.label;
+            horizontal-stretch: 1;
+            min-width: 0px;
+            color: root.current ? Tokens.accent-text : Tokens.text;
+            font-weight: root.current ? 600 : 400;
+        }
+        if root.wide && root.count != "": Label { text: root.count; font-size: 12px; color: Tokens.text-2; horizontal-stretch: 0; }
+    }
+}
+
+export component Chip inherits Rectangle {
+    in property <string> text;
+    height: 18px;
+    border-radius: 9px;
+    background: Tokens.sunken;
+    HorizontalLayout {
+        padding-left: 9px;
+        padding-right: 9px;
+        Label { text: root.text; font-size: 12px; color: Tokens.text-2; }
+    }
+}
+
+export component Keys inherits Rectangle {
+    in property <string> text;
+    height: 20px;
+    border-radius: 7px;
+    border-width: 1px;
+    border-color: Tokens.line;
+    background: Tokens.surface;
+    HorizontalLayout {
+        padding-left: 6px;
+        padding-right: 6px;
+        Label { text: root.text; font-size: 12px; color: Tokens.text-2; }
+    }
+}
+
+export component Divider inherits Rectangle {
+    height: 1px;
+    background: Tokens.line;
+}
+
+export component Logo inherits Rectangle {
+    in property <length> size: 20px;
+    width: size;
+    height: size;
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 20;
+        viewbox-height: 20;
+        commands: "M3.75 2.75h7.5a2 2 0 0 1 2 2v5.5a2 2 0 0 1-2 2h-7.5a2 2 0 0 1-2-2v-5.5a2 2 0 0 1 2-2z";
+        stroke: Tokens.text-2;
+        stroke-width: 1.5px * (root.size / 20px);
+    }
+    Rectangle {
+        x: root.size * 0.2625;
+        y: root.size * 0.3125;
+        width: root.size * 0.725;
+        height: root.size * 0.625;
+        border-radius: root.size * 0.12;
+        border-width: root.size * 0.05;
+        border-color: Tokens.bg;
+        background: Tokens.accent;
+    }
+}
+
+// A dialog inside the main window. It covers the rest, and Esc closes it.
+export component Dialog inherits Rectangle {
+    in property <length> dialog-width: 480px;
+    callback dismissed();
+    background: Tokens.shadow;
+    forward-focus: scope;
+    TouchArea { }
+    scope := FocusScope {
+        focus-on-tab-navigation: false;
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                root.dismissed();
+                return accept;
+            }
+            return reject;
+        }
+        Rectangle {
+            width: min(root.dialog-width, root.width - 32px);
+            height: min(self.preferred-height, root.height - 32px);
+            border-radius: Tokens.window-radius;
+            border-width: 1px;
+            border-color: Tokens.edge;
+            background: Tokens.window;
+            drop-shadow-blur: 40px;
+            drop-shadow-offset-y: 16px;
+            drop-shadow-color: Tokens.shadow;
+            VerticalLayout { @children }
+        }
+    }
+}
+
+export component DialogFooter inherits VerticalLayout {
+    vertical-stretch: 0;
+    Divider { }
+    HorizontalLayout {
+        padding: 14px;
+        padding-left: 24px;
+        padding-right: 24px;
+        spacing: 8px;
+        @children
+    }
+}

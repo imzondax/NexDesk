@@ -1,0 +1,337 @@
+msgid ""
+msgstr ""
+"Language: nb\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgid "About NexDesk"
+msgstr "Om NexDesk"
+
+msgid "Add {} to favourites"
+msgstr "Legg {} til i favoritter"
+
+msgid "All"
+msgstr "Alle"
+
+msgid "All connections"
+msgstr "Alle tilkoblinger"
+
+msgid "Appearance"
+msgstr "Utseende"
+
+msgid "Cancel"
+msgstr "Avbryt"
+
+msgid "Certificate not verified"
+msgstr "Sertifikat ikke bekreftet"
+
+msgid "Certificate verified"
+msgstr "Sertifikat bekreftet"
+
+msgid "Checking the server and signing in."
+msgstr "Kontrollerer serveren og logger på."
+
+msgid "Clear filters"
+msgstr "Fjern filtre"
+
+msgid "Close"
+msgstr "Lukk"
+
+msgid "Close tab"
+msgstr "Lukk fane"
+
+msgid "Close {}"
+msgstr "Lukk {}"
+
+msgid "Connect"
+msgstr "Koble til"
+
+msgid "Connected"
+msgstr "Tilkoblet"
+
+msgid "Connecting"
+msgstr "Kobler til"
+
+msgid "Connecting to {}"
+msgstr "Kobler til {}"
+
+msgid "Connections"
+msgstr "Tilkoblinger"
+
+msgid "Copy"
+msgstr "Kopier"
+
+msgid "Could not reach {}"
+msgstr "Fikk ikke kontakt med {}"
+
+msgid "Could not read or save: {}"
+msgstr "Kunne ikke lese eller lagre: {}"
+
+msgid "Could not sign in to {}"
+msgstr "Kunne ikke logge på {}"
+
+msgid "Cut"
+msgstr "Klipp ut"
+
+msgid "Dark"
+msgstr "Mørkt"
+
+msgid "Default for new connections."
+msgstr "Standard for nye tilkoblinger."
+
+msgid "Delete"
+msgstr "Slett"
+
+msgid "Delete permanently"
+msgstr "Slett for godt"
+
+msgid "Disconnect"
+msgstr "Koble fra"
+
+msgid "Display"
+msgstr "Skjerm"
+
+msgid "Domain"
+msgstr "Domene"
+
+msgid "Edit connection"
+msgstr "Rediger tilkobling"
+
+msgid "Edit {}"
+msgstr "Rediger {}"
+
+msgid "Enter a host name or IP address, with the port in its own field."
+msgstr "Skriv et vertsnavn eller en IP-adresse, med porten i sitt eget felt."
+
+msgid "Exit full screen"
+msgstr "Avslutt fullskjerm"
+
+msgid "Failed"
+msgstr "Feilet"
+
+msgid "Favourite"
+msgstr "Favoritt"
+
+msgid "Favourites"
+msgstr "Favoritter"
+
+msgid "Filter connections"
+msgstr "Filtrer tilkoblinger"
+
+msgid "Fit to window"
+msgstr "Tilpass vinduet"
+
+msgid "Follow Windows"
+msgstr "Følg Windows"
+
+msgid "Forget all"
+msgstr "Glem alle"
+
+msgid "Forget all saved passwords?"
+msgstr "Glemme alle lagrede passord?"
+
+msgid "Forget password"
+msgstr "Glem passord"
+
+msgid "Full screen"
+msgstr "Fullskjerm"
+
+msgid "Full screen on or off"
+msgstr "Fullskjerm av eller på"
+
+msgid "Go to session 1–9"
+msgstr "Gå til økt 1–9"
+
+msgid "Group"
+msgstr "Gruppe"
+
+msgid "Groups"
+msgstr "Grupper"
+
+msgid "Host"
+msgstr "Vert"
+
+msgid "Kept in Windows Credential Manager, not in NexDesk’s own files."
+msgstr "Ligger i Windows Legitimasjonsbehandling, ikke i NexDesks egne filer."
+
+msgid "Language"
+msgstr "Språk"
+
+msgid "Last used"
+msgstr "Sist brukt"
+
+msgid "Licences"
+msgstr "Lisenser"
+
+msgid "Light"
+msgstr "Lyst"
+
+msgid "Login saved"
+msgstr "Pålogging lagret"
+
+msgid "Maximise"
+msgstr "Maksimer"
+
+msgid "Minimise"
+msgstr "Minimer"
+
+msgid "Most used"
+msgstr "Mest brukt"
+
+msgid "Name"
+msgstr "Navn"
+
+msgid "Never"
+msgstr "Aldri"
+
+msgid "New connection"
+msgstr "Ny tilkobling"
+
+msgid "NexDesk removes every password it saved from Windows Credential Manager. Your connections stay, and open sessions keep running. This can’t be undone."
+msgstr "NexDesk fjerner alle passord den har lagret i Windows Legitimasjonsbehandling. Tilkoblingene beholdes, og åpne økter fortsetter. Dette kan ikke angres."
+
+msgid "Next session"
+msgstr "Neste økt"
+
+msgid "No connections match."
+msgstr "Ingen tilkoblinger passer."
+
+msgid "No connections yet."
+msgstr "Ingen tilkoblinger ennå."
+
+msgid "Not connected"
+msgstr "Ikke tilkoblet"
+
+msgid "Open sessions"
+msgstr "Åpne økter"
+
+msgid "Password saved"
+msgstr "Passord lagret"
+
+msgid "Paste"
+msgstr "Lim inn"
+
+msgid "Port"
+msgstr "Port"
+
+msgid "Previous session"
+msgstr "Forrige økt"
+
+msgid "Recent"
+msgstr "Nylige"
+
+msgid "Reconnecting"
+msgstr "Kobler til på nytt"
+
+msgid "Reconnecting to {}"
+msgstr "Kobler til på nytt: {}"
+
+msgid "Remember login"
+msgstr "Husk pålogging"
+
+msgid "Remove {} from favourites"
+msgstr "Fjern {} fra favoritter"
+
+msgid "Replace"
+msgstr "Bytt ut"
+
+msgid "Require Network Level Authentication"
+msgstr "Krev autentisering på nettverksnivå (NLA)"
+
+msgid "Restore"
+msgstr "Gjenopprett"
+
+msgid "Save"
+msgstr "Lagre"
+
+msgid "Saved connections"
+msgstr "Lagrede tilkoblinger"
+
+msgid "Saved in Windows Credential Manager on this computer. NexDesk never shows it again."
+msgstr "Lagres i Windows Legitimasjonsbehandling på denne maskinen. NexDesk viser det aldri igjen."
+
+msgid "Saved passwords"
+msgstr "Lagrede passord"
+
+msgid "Security"
+msgstr "Sikkerhet"
+
+msgid "Select all"
+msgstr "Merk alt"
+
+msgid "Settings"
+msgstr "Innstillinger"
+
+msgid "Shortcuts"
+msgstr "Hurtigtaster"
+
+msgid "Show or hide sidebar"
+msgstr "Vis eller skjul sidepanel"
+
+msgid "Sign in to {}"
+msgstr "Logg på {}"
+
+msgid "Signs you in before the remote desktop loads."
+msgstr "Logger deg på før det eksterne skrivebordet lastes."
+
+msgid "Switch"
+msgstr "Bytt"
+
+msgid "Switch to"
+msgstr "Bytt til"
+
+msgid "Switch to session or connection"
+msgstr "Bytt til økt eller tilkobling"
+
+msgid "Tags"
+msgstr "Merkelapper"
+
+msgid "The network connection dropped. NexDesk is trying again, and the session will continue where you left it."
+msgstr "Nettverksforbindelsen ble brutt. NexDesk prøver på nytt, og økten fortsetter der du slapp."
+
+msgid "The port must be 1 to 65535."
+msgstr "Porten må være fra 1 til 65535."
+
+msgid "Theme"
+msgstr "Tema"
+
+msgid "These also work while a remote session has the keyboard."
+msgstr "Disse virker også mens en ekstern økt har tastaturet."
+
+msgid "Today {}"
+msgstr "I dag {}"
+
+msgid "Try again"
+msgstr "Prøv igjen"
+
+msgid "Type a name or host"
+msgstr "Skriv navn eller vert"
+
+msgid "Username"
+msgstr "Brukernavn"
+
+msgid "Version {}"
+msgstr "Versjon {}"
+
+msgid "Windows asks for the password when you save."
+msgstr "Windows spør etter passordet når du lagrer."
+
+msgid "Wrong user name or password. Your other sessions are not affected."
+msgstr "Feil brukernavn eller passord. De andre øktene dine er ikke berørt."
+
+msgid "Yesterday"
+msgstr "I går"
+
+msgid "choose"
+msgstr "velg"
+
+msgid "close"
+msgstr "lukk"
+
+msgid "open"
+msgstr "åpne"
+
+msgid "{} Your other sessions are not affected."
+msgstr "{} De andre øktene dine er ikke berørt."
+
+msgid "The server did not answer on port {}. Check that it is running and that this computer is on the right network. Your other sessions are not affected."
+msgstr "Serveren svarte ikke på port {}. Sjekk at den kjører, og at denne maskinen er på riktig nettverk. De andre øktene dine er ikke berørt."

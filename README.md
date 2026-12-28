@@ -1,0 +1,76 @@
+<p align="center"><img src="docs/icon.svg" width="112" alt=""></p>
+<h1 align="center">NexDesk</h1>
+<p align="center">A fast, tidy remote desktop manager for Windows. By KG Tech.</p>
+<p align="center">
+  <a href="https://github.com/imzondax/NexDesk/releases"><img src="https://img.shields.io/github/downloads/imzondax/NexDesk/total?label=downloads&color=0b6e77" alt="Total downloads"></a>
+  <a href="https://github.com/imzondax/NexDesk/releases"><img src="https://img.shields.io/github/v/release/imzondax/NexDesk?include_prereleases&label=version&color=0b6e77" alt="Newest version"></a>
+  <img src="https://img.shields.io/badge/language-English%20%7C%20Norsk%20bokm%C3%A5l-0b6e77" alt="Languages: English and Norwegian bokmål">
+</p>
+<p align="center">
+  <a href="https://github.com/imzondax/NexDesk/releases"><b>Download</b></a> ·
+  <a href="https://imzondax.github.io/NexDesk/"><b>Preview page</b></a>
+</p>
+
+![NexDesk showing a list of saved connections](docs/images/home-light.png)
+
+> **Early preview.** The app, its shortcuts and its installer are tested automatically, but signing in to real
+> servers has had little testing so far. Please [report problems](https://github.com/imzondax/NexDesk/issues).
+
+## Features
+
+- **Every session in its own tab.** Sessions in the background stay connected, so switching does not reconnect.
+- **Quick switch.** Press Ctrl+Shift+Space and type a few letters of a name or host.
+- **Organised connections.** Favourites, groups, tags, search, and the ones you use most at the top.
+- **Remembered logins, if you want.** Passwords go in Windows Credential Manager, never in NexDesk's own files.
+- **English and Norwegian (bokmål).** NexDesk follows the language of Windows, and you can change it in Settings.
+- **Light and dark theme**, following Windows or chosen by you.
+
+| Shortcut | What it does |
+| --- | --- |
+| Ctrl+Tab, Ctrl+Shift+Tab | Next or previous session |
+| Ctrl+1 to Ctrl+9 | Go to a session |
+| Ctrl+Shift+Space | Quick switch |
+| Ctrl+Alt+Break | Full screen on or off |
+
+They also work while a remote session has the keyboard.
+
+## Install
+
+1. Download `NexDesk-<version>-setup.exe` from [Releases](https://github.com/imzondax/NexDesk/releases).
+2. Run it. It installs for your user only and needs no administrator rights.
+
+The installer is not code-signed yet, so Windows may show "Windows protected your PC". Choose **More info** and then
+**Run anyway** only if you got the file from this page. Each release lists the file's SHA-256 checksum.
+
+NexDesk needs 64-bit Windows 10 or 11. It has only been tested on Windows 11.
+
+## Security
+
+- Windows' own dialog asks for your password. It is never typed into NexDesk or shown again.
+- Saved passwords are in Windows Credential Manager. The connection database holds no passwords.
+- Network Level Authentication is required by default, and Windows warns about certificates it cannot verify.
+- **Malware that runs as your Windows user could still read saved passwords.** This is true for every program that
+  uses Credential Manager. Leave "Remember login" off for servers where that matters.
+
+## Build it yourself
+
+You need stable Rust with the MSVC toolchain. The installer also needs Python and Inno Setup 6.
+
+```powershell
+cargo test --workspace      # The credential test uses Windows Credential Manager and cleans up after itself
+cargo build --release       # target\release\nexdesk.exe
+installer\build.ps1         # target\installer\NexDesk-<version>-setup.exe
+```
+
+| Folder | Contents |
+| --- | --- |
+| `crates/nexdesk-core` | Connections, ranking, search and storage |
+| `crates/nexdesk-credentials` | Windows Credential Manager and the sign-in dialog |
+| `crates/nexdesk-rdp` | Remote desktop sessions, using the Windows RDP control |
+| `crates/nexdesk-app` | The app and its Slint user interface |
+
+## Credits
+
+<a href="https://slint.dev"><img src="https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-light.svg" width="120" alt="Made with Slint"></a>
+
+© 2026 KG Tech. The licences of the open-source packages are installed with the app.

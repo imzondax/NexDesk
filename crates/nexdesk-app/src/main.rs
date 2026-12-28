@@ -1,0 +1,519 @@
+// NexDesk, KG Tech
+#![windows_subsystem = "windows"]
+
+mod host;
+mod overlays;
+mod sessions;
+mod shortcuts;
+mod when;
+mod worker;
+
+use nexdesk_core::{Connection, InvalidConnection, parse_tags};
+use sessions::Sessions;
+use shortcuts::Shortcut;
+use slint::language::ColorScheme;
+use slint::{ComponentHandle, Global, Model, ModelRc, SharedString, VecModel, Weak};
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::rc::Rc;
+use std::sync::mpsc::Sender;
+use ui::{App, Form, Group, Item, MainWindow, Popup, Problem, Tokens};
+use windows::Win32::Globalization::GetUserDefaultUILanguage;
+use windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
+use windows::core::w;
+use worker::{Command, Loaded, Reply};
+
+// Generated code is not held to our lint rules.
+#[allow(clippy::unwrap_used, clippy::undocumented_unsafe_blocks)]
+mod ui {
+    slint::include_modules!();
+}
+
+/// What the window shows. Lives on the UI thread.
+#[derive(Default)]
+struct State {
+    window: Option<Weak<MainWindow>>,
+    connections: Vec<Connection>,
+    /// The connections with a saved login.
+    logins: BTreeSet<i64>,
+    settings: HashMap<String, String>,
+    /// The connection in the editor, or `None` for a new one.
+    editing: Option<i64>,
+    /// The editor waits for its connection to be saved.
+    saving: bool,
+    sessions: Sessions,
+    rows: Rc<VecModel<Item>>,
+    top: Rc<VecModel<Item>>,
+    commands: Option<Sender<Command>>,
+}
+
+thread_local! {
+    static STATE: RefCell<State> = RefCell::default();
+}
+
+/// Queues storage work. The worker lives as long as the app, so sending cannot fail.
+fn send(command: Command) {
+    STATE.with_borrow(|s| {
+        if let Some(commands) = &s.commands {
+            let _ = commands.send(command);
+        }
+    });
+}
+
+fn with_window(f: impl FnOnce(&MainWindow)) {
+    let window = STATE.with_borrow(|s| s.window.as_ref().and_then(Weak::upgrade));
+    if let Some(window) = window {
+        f(&window);
+    }
+}
+
+/// Replaces a list, but keeps the elements on screen, and so the keyboard focus, when it can.
+fn set_rows<T: Clone + 'static>(model: &VecModel<T>, rows: Vec<T>) {
+    if model.row_count() == rows.len() {
+        for (i, row) in rows.into_iter().enumerate() {
+            model.set_row_data(i, row);
+        }
+    } else {
+        model.set_vec(rows);
+    }
+}
+
+fn address(c: &Connection) -> String {
+    if c.port == 3389 {
+        c.host.clone()
+    } else {
+        format!("{}:{}", c.host, c.port)
+    }
+}
+
+fn full_username(c: &Connection) -> String {
+    if c.domain.is_empty() || c.username.is_empty() {
+        c.username.clone()
+    } else {
+        format!("{}\\{}", c.domain, c.username)
+    }
+}
+
+fn to_form(c: &Connection) -> Form {
+    let (width, height) = c.resolution.unwrap_or((1920, 1080));
+    Form {
+        name: c.name.as_str().into(),
+        host: c.host.as_str().into(),
+        port: slint::format!("{}", c.port),
+        username: c.username.as_str().into(),
+        domain: c.domain.as_str().into(),
+        group: c.group.as_str().into(),
+        tags: c.tags.join(", ").into(),
+        favourite: c.favourite,
+        display: match (c.fullscreen, c.resolution) {
+            (true, _) => 1,
+            (false, Some(_)) => 2,
+            (false, None) => 0,
+        },
+        fixed_size: slint::format!("{width} × {height}"),
+        require_nla: c.require_nla,
+        remember: false,
+    }
+}
+
+fn from_form(form: &Form, id: Option<i64>) -> Result<Connection, InvalidConnection> {
+    let fixed = || {
+        let (width, height) = form.fixed_size.split_once(" × ")?;
+        Some((width.parse().ok()?, height.parse().ok()?))
+    };
+    Connection {
+        id,
+        name: form.name.to_string(),
+        host: form.host.to_string(),
+        port: form
+            .port
+            .trim()
+            .parse()
+            .map_err(|_| InvalidConnection::Port)?,
+        username: form.username.to_string(),
+        domain: form.domain.to_string(),
+        group: form.group.to_string(),
+        tags: parse_tags(&form.tags),
+        favourite: form.favourite,
+        resolution: (form.display == 2).then(fixed).flatten(),
+        fullscreen: form.display == 1,
+        require_nla: form.require_nla,
+        last_used: None,
+    }
+    .validated()
+}
+
+/// Used today or yesterday.
+fn is_recent(c: &Connection, now: i64) -> bool {
+    c.last_used
+        .is_some_and(|used| when::days_ago(used, now) <= 1)
+}
+
+/// `filter` is "all", "favourites", "recent", "g:<group>" or "#<tag>".
+fn matches(c: &Connection, filter: &str, query: &str, now: i64) -> bool {
+    let in_filter = match filter {
+        "all" => true,
+        "favourites" => c.favourite,
+        "recent" => is_recent(c, now),
+        _ => {
+            filter.strip_prefix("g:").is_some_and(|g| c.group == g)
+                || filter
+                    .strip_prefix('#')
+                    .is_some_and(|tag| c.tags.iter().any(|t| t == tag))
+        }
+    };
+    let text =
+        [&c.name, &address(c), &full_username(c), &c.tags.join(" ")].map(|t| t.to_lowercase());
+    let query = query.trim().to_lowercase();
+    in_filter && text.iter().any(|t| t.contains(&query))
+}
+
+/// Fills the home page and the sidebar.
+fn show_list(window: &MainWindow) {
+    let app = window.global::<App>();
+    let norwegian = app.get_language() == "nb";
+    let now = worker::now();
+    let used = |c: &Connection| match c.last_used {
+        None => app.invoke_never(),
+        Some(used) => match when::days_ago(used, now) {
+            ..=0 => app.invoke_today(when::clock(used).into()),
+            1 => app.invoke_yesterday(),
+            _ => when::date(used, now, norwegian).into(),
+        },
+    };
+    let (filter, query) = (app.get_filter(), app.get_query());
+    STATE.with_borrow(|state| {
+        let all = &state.connections;
+        let item = |c: &Connection| Item {
+            id: c.id.unwrap_or(0) as i32,
+            name: c.name.as_str().into(),
+            host: address(c).into(),
+            username: full_username(c).into(),
+            tags: strings(c.tags.iter()),
+            favourite: c.favourite,
+            password_saved: c.id.is_some_and(|id| state.logins.contains(&id)),
+            used: used(c),
+            status: sessions::status_of(&state.sessions, c.id),
+        };
+        let mut groups = BTreeMap::<&str, i32>::new();
+        for c in all.iter().filter(|c| !c.group.is_empty()) {
+            *groups.entry(&c.group).or_default() += 1;
+        }
+        let groups: Vec<_> = groups
+            .into_iter()
+            .map(|(name, count)| Group {
+                name: name.into(),
+                count,
+            })
+            .collect();
+        let count = |f: &dyn Fn(&Connection) -> bool| all.iter().filter(|c| f(c)).count() as i32;
+        app.set_groups(ModelRc::new(VecModel::from(groups)));
+        app.set_tags(strings(
+            all.iter().flat_map(|c| &c.tags).collect::<BTreeSet<_>>(),
+        ));
+        app.set_count_all(all.len() as i32);
+        app.set_count_favourites(count(&|c| c.favourite));
+        app.set_count_recent(count(&|c| is_recent(c, now)));
+        set_rows(&state.top, all.iter().take(4).map(item).collect());
+        let rows = all.iter().filter(|c| matches(c, &filter, &query, now));
+        set_rows(&state.rows, rows.map(item).collect());
+    });
+}
+
+fn strings<'a>(list: impl IntoIterator<Item = &'a String>) -> ModelRc<SharedString> {
+    let list: Vec<SharedString> = list.into_iter().map(Into::into).collect();
+    ModelRc::new(VecModel::from(list))
+}
+
+/// Opens the editor for a saved connection, or for a new one.
+fn edit(window: &MainWindow, id: Option<i64>) {
+    let app = window.global::<App>();
+    let new = Connection {
+        require_nla: app.get_require_nla(),
+        ..Default::default()
+    };
+    STATE.with_borrow_mut(|state| {
+        let saved = state
+            .connections
+            .iter()
+            .find(|c| id.is_some() && c.id == id);
+        app.set_form(to_form(saved.unwrap_or(&new)));
+        app.set_is_saved(saved.is_some());
+        app.set_password_saved(id.is_some_and(|id| state.logins.contains(&id)));
+        state.editing = saved.and(id);
+        state.saving = false;
+    });
+    app.set_problem(Problem::None);
+    app.set_popup(Popup::Editor);
+}
+
+fn save(window: &MainWindow) {
+    let app = window.global::<App>();
+    let id = STATE.with_borrow(|s| s.editing);
+    let problem = match from_form(&app.get_form(), id) {
+        Ok(connection) => {
+            STATE.with_borrow_mut(|s| s.saving = true);
+            send(Command::Save(connection));
+            Problem::None
+        }
+        Err(InvalidConnection::Port) => Problem::Port,
+        // The editor only offers sizes that are valid.
+        Err(InvalidConnection::Host | InvalidConnection::Resolution) => Problem::Host,
+    };
+    app.set_problem(problem);
+}
+
+fn handle(window: &MainWindow, reply: Reply) {
+    let app = window.global::<App>();
+    let saving = STATE.with_borrow_mut(|s| std::mem::take(&mut s.saving));
+    let Loaded {
+        list,
+        logins,
+        settings,
+        stored,
+    } = match reply {
+        Reply::Loaded(loaded) => loaded,
+        Reply::Failed(error) => {
+            app.set_storage_error(slint::format!("{error}"));
+            return;
+        }
+    };
+    app.set_storage_error("".into());
+    let editing = STATE.with_borrow_mut(|state| {
+        state.connections = list;
+        state.logins = logins;
+        state.settings = settings;
+        state.editing.is_some_and(|id| state.logins.contains(&id))
+    });
+    app.set_password_saved(editing);
+    apply_look(window);
+    show_list(window);
+    sessions::refresh_tabs(window);
+    if saving && let Some(id) = stored {
+        app.set_popup(Popup::None);
+        if app.get_form().remember {
+            sessions::save_login(window, id);
+        }
+    }
+}
+
+/// Applies the user's settings and those of Windows to every open window.
+fn apply_look(window: &MainWindow) {
+    let app = window.global::<App>();
+    let setting = |key: &str| STATE.with_borrow(|s| s.settings.get(key).cloned());
+    let theme = setting("theme").unwrap_or_else(|| "system".into());
+    // SAFETY: only reads a setting. 0x14 is Norwegian, in the low 10 bits.
+    let norwegian = || unsafe { GetUserDefaultUILanguage() } & 0x3ff == 0x14;
+    let language =
+        setting("language").unwrap_or_else(|| if norwegian() { "nb" } else { "en" }.into());
+    // Fails only for a language that is not bundled, and then English stays.
+    let _ = slint::select_bundled_translation(&language);
+    app.set_language(language.into());
+    app.set_require_nla(setting("require-nla").is_none_or(|v| v != "0"));
+    let scheme = match theme.as_str() {
+        "light" => ColorScheme::Light,
+        "dark" => ColorScheme::Dark,
+        _ => ColorScheme::Unknown,
+    };
+    app.set_theme(theme.into());
+
+    fn effects(tokens: Tokens) {
+        let (glass, motion) = host::effects();
+        tokens.set_glass(glass);
+        tokens.set_motion(motion);
+    }
+    effects(Tokens::get(window));
+    window.invoke_use_scheme(scheme);
+    if let Some(quick) = overlays::quick() {
+        effects(Tokens::get(&quick));
+        quick.invoke_use_scheme(scheme);
+    }
+    if let Some(bar) = overlays::bar() {
+        effects(Tokens::get(&bar));
+        bar.invoke_use_scheme(scheme);
+    }
+}
+
+fn press(shortcut: Shortcut) {
+    with_window(|window| {
+        // A dialog may hold unsaved text, and a session would cover it.
+        if window.global::<App>().get_popup() != Popup::None {
+            return;
+        }
+        if shortcut != Shortcut::QuickSwitch {
+            overlays::hide_quick_switch(window);
+        }
+        match shortcut {
+            Shortcut::Tab(index) => sessions::go_to_tab(window, index),
+            Shortcut::Step(by) => sessions::step(window, by),
+            Shortcut::QuickSwitch => overlays::toggle_quick_switch(window),
+            Shortcut::FullScreen => sessions::toggle_full(window),
+        }
+    });
+}
+
+/// Attaches to the native window, which exists only once the event loop has run.
+fn attach() {
+    with_window(|window| {
+        if host::attach(window.window()) {
+            host::on_layout(|| {
+                let _ = slint::invoke_from_event_loop(|| with_window(sessions::place));
+            });
+            host::on_activate(sessions::focus_current);
+            host::on_look(|| {
+                let _ = slint::invoke_from_event_loop(|| with_window(apply_look));
+            });
+            shortcuts::listen(press);
+        } else {
+            slint::Timer::single_shot(std::time::Duration::from_millis(1), attach);
+        }
+    });
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // The uninstaller runs this when the user chooses to delete everything.
+    if std::env::args().nth(1).as_deref() == Some("--remove-data") {
+        return Ok(worker::remove_data()?);
+    }
+    // Groups the window with its Start menu shortcut. Only looks change if it fails.
+    // SAFETY: passes a static string.
+    let _ = unsafe { SetCurrentProcessExplicitAppUserModelID(w!("no.kgtech.nexdesk")) };
+    let window = MainWindow::new()?;
+    let weak = window.as_weak();
+    let commands = worker::start(move |reply| {
+        // Fails only while the app is closing, when nobody needs the reply.
+        let _ = weak.upgrade_in_event_loop(move |window| handle(&window, reply));
+    });
+    let app = window.global::<App>();
+    STATE.with_borrow_mut(|s| {
+        s.window = Some(window.as_weak());
+        s.commands = Some(commands);
+        app.set_rows(ModelRc::from(s.rows.clone()));
+        app.set_top(ModelRc::from(s.top.clone()));
+        app.set_tabs(ModelRc::from(s.sessions.model()));
+    });
+    app.set_version(env!("CARGO_PKG_VERSION").into());
+    app.set_licences(include_str!("../licences.txt").into());
+    apply_look(&window);
+
+    app.on_filter_changed(|| with_window(show_list));
+    app.on_open(|id| with_window(|w| sessions::open(w, id.into())));
+    app.on_star(|id| {
+        let found = STATE.with_borrow(|s| {
+            let mut c = s
+                .connections
+                .iter()
+                .find(|c| c.id == Some(id.into()))?
+                .clone();
+            c.favourite = !c.favourite;
+            Some(c)
+        });
+        if let Some(connection) = found {
+            send(Command::Save(connection));
+        }
+    });
+    app.on_edit(|id| with_window(|w| edit(w, Some(id.into()))));
+    app.on_new_connection(|| with_window(|w| edit(w, None)));
+    app.on_save(|| with_window(save));
+    app.on_delete(|| {
+        if let Some(id) = STATE.with_borrow(|s| s.editing) {
+            with_window(|w| {
+                w.global::<App>().set_popup(Popup::None);
+                sessions::close_tab(w, id);
+            });
+            send(Command::Delete(id));
+        }
+    });
+    app.on_replace_password(|| {
+        if let Some(id) = STATE.with_borrow(|s| s.editing) {
+            with_window(|w| sessions::save_login(w, id));
+        }
+    });
+    app.on_forget_password(|| {
+        if let Some(id) = STATE.with_borrow(|s| s.editing) {
+            send(Command::ForgetPassword(id));
+        }
+    });
+    app.on_forget_all(|| send(Command::ForgetAll));
+    app.on_set(|key, value| {
+        let key = ["theme", "language", "require-nla"]
+            .into_iter()
+            .find(|k| key == *k);
+        if let Some(key) = key {
+            send(Command::Set(key, value.into()));
+        }
+    });
+    app.on_show(|view| with_window(|w| sessions::show(w, view)));
+    app.on_go(|id| with_window(|w| sessions::go(w, id.into())));
+    app.on_close_tab(|id| with_window(|w| sessions::close_tab(w, id.into())));
+    app.on_retry(|| with_window(sessions::retry));
+    app.on_ctrl_alt_del(|| with_window(sessions::send_ctrl_alt_del));
+    app.on_toggle_full(|| with_window(sessions::toggle_full));
+    app.on_open_palette(|| with_window(overlays::toggle_quick_switch));
+    app.on_area_changed(|| with_window(sessions::place));
+    app.on_minimise(|| with_window(|w| w.window().set_minimized(true)));
+    app.on_maximise(|| with_window(|w| w.window().set_maximized(!w.window().is_maximized())));
+    app.on_quit(|| {
+        sessions::close_all();
+    });
+    window.window().on_close_requested(sessions::close_all);
+
+    window.show()?;
+    attach();
+    slint::run_event_loop()?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn example() -> Connection {
+        Connection {
+            id: Some(7),
+            name: "Test".into(),
+            host: "srv".into(),
+            port: 3390,
+            username: "ola".into(),
+            domain: "KG".into(),
+            group: "Drift".into(),
+            tags: vec!["a".into(), "b".into()],
+            favourite: true,
+            resolution: Some((1280, 720)),
+            fullscreen: false,
+            require_nla: false,
+            last_used: None,
+        }
+    }
+
+    #[test]
+    fn form_round_trip_keeps_every_field() {
+        let c = example();
+        assert_eq!(from_form(&to_form(&c), Some(7)), Ok(c));
+        let c = Connection {
+            resolution: None,
+            fullscreen: true,
+            ..example()
+        };
+        assert_eq!(from_form(&to_form(&c), Some(7)), Ok(c));
+    }
+
+    #[test]
+    fn an_unreadable_port_is_reported() {
+        let mut form = to_form(&example());
+        form.port = "70000".into();
+        assert_eq!(from_form(&form, None), Err(InvalidConnection::Port));
+    }
+
+    #[test]
+    fn filters_combine_with_the_search_text() {
+        let c = example();
+        for filter in ["all", "favourites", "g:Drift", "#b"] {
+            assert!(matches(&c, filter, "SRV:33", 0), "{filter}");
+            assert!(!matches(&c, filter, "other", 0), "{filter}");
+        }
+        for filter in ["recent", "g:Dri", "#c"] {
+            assert!(!matches(&c, filter, "", 0), "{filter}");
+        }
+    }
+}

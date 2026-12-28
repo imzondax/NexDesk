@@ -1,0 +1,214 @@
+// NexDesk, KG Tech
+import { AboutSlint } from "std-widgets.slint";
+import { Tokens, Icons } from "tokens.slint";
+import { Button, Dialog, DialogFooter, Field, Heading, Icon, Label, Logo, Look, Note, Page, Segments, Switch } from "controls.slint";
+import { App, Popup, Problem } from "app.slint";
+
+export component Editor inherits Dialog {
+    property <bool> confirm-delete;
+    dialog-width: 600px;
+    dismissed => { App.popup = Popup.none; }
+    init => { host.focus(); }
+    HorizontalLayout {
+        padding: 14px;
+        padding-left: 24px;
+        padding-bottom: 10px;
+        vertical-stretch: 0;
+        Heading {
+            text: App.is-saved ? @tr("Edit connection") : @tr("New connection");
+            font-size: 20px;
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+        }
+        Button { label: @tr("Cancel"); icon: Icons.close; look: Look.ghost; clicked => { App.popup = Popup.none; } }
+    }
+    page := Page {
+        preferred-height: content.preferred-height;
+        content := VerticalLayout {
+            width: page.visible-width;
+            padding: 24px;
+            padding-top: 6px;
+            spacing: 18px;
+            alignment: start;
+            if App.storage-error != "": Note { text: @tr("Could not read or save: {}", App.storage-error); color: Tokens.bad; }
+            HorizontalLayout {
+                spacing: 16px;
+                Field { label: @tr("Name"); text <=> App.form.name; placeholder: App.form.host; horizontal-stretch: 3; }
+                Field { label: @tr("Group"); text <=> App.form.group; horizontal-stretch: 2; }
+            }
+            HorizontalLayout {
+                spacing: 16px;
+                host := Field {
+                    label: @tr("Host");
+                    text <=> App.form.host;
+                    mono: true;
+                    placeholder: "server.corp.example";
+                    problem: App.problem == Problem.host ? @tr("Enter a host name or IP address, with the port in its own field.") : "";
+                }
+                Field {
+                    label: @tr("Port");
+                    text <=> App.form.port;
+                    mono: true;
+                    input-type: number;
+                    width: 110px;
+                    problem: App.problem == Problem.port ? @tr("The port must be 1 to 65535.") : "";
+                }
+            }
+            HorizontalLayout {
+                spacing: 16px;
+                Field { label: @tr("Username"); text <=> App.form.username; }
+                Field { label: @tr("Domain"); text <=> App.form.domain; }
+            }
+            Rectangle {
+                border-radius: Tokens.card;
+                border-width: 1px;
+                border-color: Tokens.edge;
+                background: Tokens.sunken;
+                VerticalLayout {
+                    padding: 14px;
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    spacing: 12px;
+                    if App.password-saved: HorizontalLayout {
+                        spacing: 12px;
+                        VerticalLayout { alignment: center; Icon { d: Icons.key; } }
+                        Label { text: @tr("Password saved"); font-weight: 600; horizontal-stretch: 1; }
+                        Button { text: @tr("Replace"); clicked => { App.replace-password(); } }
+                        Button { text: @tr("Forget password"); look: Look.danger; clicked => { App.forget-password(); } }
+                    }
+                    if !App.password-saved: HorizontalLayout {
+                        spacing: 12px;
+                        Label { text: @tr("Remember login"); font-weight: 600; horizontal-stretch: 1; }
+                        VerticalLayout {
+                            alignment: center;
+                            Switch { label: @tr("Remember login"); checked <=> App.form.remember; }
+                        }
+                    }
+                    if !App.password-saved && App.form.remember: Note { text: @tr("Windows asks for the password when you save."); }
+                    Note { text: @tr("Saved in Windows Credential Manager on this computer. NexDesk never shows it again."); }
+                }
+            }
+            VerticalLayout {
+                spacing: 6px;
+                Label { text: @tr("Display"); font-size: 13px; font-weight: 600; }
+                HorizontalLayout {
+                    alignment: start;
+                    Segments {
+                        labels: [@tr("Fit to window"), @tr("Full screen"), App.form.fixed-size];
+                        current: App.form.display;
+                        picked(i) => { App.form.display = i; }
+                    }
+                }
+            }
+            HorizontalLayout {
+                spacing: 16px;
+                Field { label: @tr("Tags"); text <=> App.form.tags; placeholder: "sql, test"; }
+                VerticalLayout {
+                    horizontal-stretch: 0;
+                    alignment: end;
+                    HorizontalLayout {
+                        height: 36px;
+                        spacing: 12px;
+                        Label { text: @tr("Favourite"); font-weight: 600; }
+                        VerticalLayout { alignment: center; Switch { label: @tr("Favourite"); checked <=> App.form.favourite; } }
+                    }
+                }
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    Label { text: @tr("Require Network Level Authentication"); font-weight: 600; }
+                    Note { text: @tr("Signs you in before the remote desktop loads."); }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Switch { label: @tr("Require Network Level Authentication"); checked <=> App.form.require-nla; }
+                }
+            }
+        }
+    }
+    DialogFooter {
+        // Deleting also removes the password, so it takes two clicks.
+        if App.is-saved: Button {
+            text: root.confirm-delete ? @tr("Delete permanently") : @tr("Delete");
+            look: root.confirm-delete ? Look.solid-danger : Look.ghost-danger;
+            clicked => {
+                if (root.confirm-delete) { App.delete(); } else { root.confirm-delete = true; }
+            }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        Button { text: @tr("Cancel"); clicked => { App.popup = Popup.none; } }
+        Button { text: @tr("Save"); look: Look.primary; clicked => { App.save(); } }
+    }
+}
+
+export component ForgetAll inherits Dialog {
+    dismissed => { App.popup = Popup.none; }
+    init => { cancel.focus(); }
+    VerticalLayout {
+        padding: 24px;
+        spacing: 12px;
+        Heading { text: @tr("Forget all saved passwords?"); font-size: 20px; }
+        Note {
+            text: @tr("NexDesk removes every password it saved from Windows Credential Manager. Your connections stay, and open sessions keep running. This can’t be undone.");
+            font-size: 14px;
+        }
+    }
+    DialogFooter {
+        Rectangle { horizontal-stretch: 1; }
+        cancel := Button { text: @tr("Cancel"); clicked => { App.popup = Popup.none; } }
+        Button { text: @tr("Forget all"); look: Look.solid-danger; clicked => { App.popup = Popup.none; App.forget-all(); } }
+    }
+}
+
+export component About inherits Dialog {
+    dismissed => { App.popup = Popup.none; }
+    init => { close.focus(); }
+    HorizontalLayout {
+        padding: 24px;
+        spacing: 18px;
+        VerticalLayout { alignment: start; Logo { size: 52px; } }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 10px;
+            VerticalLayout {
+                Heading { text: "NexDesk"; font-size: 20px; }
+                Note { text: @tr("Version {}", App.version); font-size: 14px; }
+            }
+            Label { text: "© 2026 KG Tech"; }
+            HorizontalLayout { alignment: start; AboutSlint { width: 150px; height: 68px; } }
+        }
+    }
+    DialogFooter {
+        Rectangle { horizontal-stretch: 1; }
+        Button { text: @tr("Licences"); clicked => { App.popup = Popup.licences; } }
+        close := Button { text: @tr("Close"); look: Look.primary; clicked => { App.popup = Popup.none; } }
+    }
+}
+
+export component Licences inherits Dialog {
+    dismissed => { App.popup = Popup.none; }
+    dialog-width: 640px;
+    init => { close.focus(); }
+    VerticalLayout {
+        padding: 24px;
+        padding-bottom: 12px;
+        vertical-stretch: 0;
+        Heading { text: @tr("Licences"); font-size: 20px; }
+    }
+    page := Page {
+        preferred-height: 420px;
+        VerticalLayout {
+            width: page.visible-width;
+            padding: 24px;
+            padding-top: 0px;
+            alignment: start;
+            Note { text: App.licences; font-family: Tokens.mono; font-size: 12px; }
+        }
+    }
+    DialogFooter {
+        Rectangle { horizontal-stretch: 1; }
+        close := Button { text: @tr("Close"); look: Look.primary; clicked => { App.popup = Popup.none; } }
+    }
+}

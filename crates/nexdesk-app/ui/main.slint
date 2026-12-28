@@ -1,0 +1,348 @@
+// NexDesk, KG Tech
+import { Palette } from "std-widgets.slint";
+import { Tokens, Icons } from "tokens.slint";
+import { Button, Dot, Heading, Icon, Label, Logo, Look, NavItem, Note, Press, Status } from "controls.slint";
+import { App, Popup, View } from "app.slint";
+import { Home } from "home.slint";
+import { Settings } from "settings.slint";
+import { About, Editor, ForgetAll, Licences } from "dialogs.slint";
+export { App, Tokens }
+export { QuickSwitch, FullBar } from "overlays.slint";
+
+component SessionTab inherits Press {
+    in property <string> name;
+    in property <Status> status;
+    in property <bool> current;
+    callback close();
+    label: name;
+    accessible-role: tab;
+    accessible-item-selected: current;
+    y: 10px;
+    height: 36px;
+    min-width: 104px;
+    preferred-width: 220px;
+    max-width: 220px;
+    border-radius: Tokens.control;
+    background: current ? Tokens.raised : self.hover ? Tokens.hover : transparent;
+    animate background { duration: Tokens.quick; }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 4px;
+        spacing: 8px;
+        VerticalLayout { alignment: center; Dot { status: root.status; } }
+        Label {
+            text: root.name;
+            horizontal-stretch: 1;
+            min-width: 0px;
+            color: root.current ? Tokens.text : Tokens.text-2;
+            font-weight: root.current ? 600 : 400;
+        }
+        VerticalLayout {
+            alignment: center;
+            Button {
+                label: @tr("Close {}", root.name);
+                icon: Icons.close;
+                icon-size: 12px;
+                look: Look.ghost;
+                width: 28px;
+                height: 28px;
+                ink: root.current || root.hover || self.hover || self.focused ? Tokens.text-2 : transparent;
+                clicked => { root.close(); }
+            }
+        }
+    }
+}
+
+export component MainWindow inherits Window {
+    title: "NexDesk";
+    no-frame: true;
+    resize-border-width: App.full || App.maximised ? 0px : 6px;
+    preferred-width: 1280px;
+    preferred-height: 800px;
+    min-width: 560px;
+    min-height: 480px;
+    default-font-family: Tokens.font;
+    default-font-size: 14px;
+    background: Tokens.backdrop;
+
+    // Where the native session window goes.
+    out property <length> area-x: area.absolute-position.x;
+    out property <length> area-y: area.absolute-position.y;
+    out property <length> area-width: area.width;
+    out property <length> area-height: area.height;
+    changed area-x => { App.area-changed(); }
+    changed area-y => { App.area-changed(); }
+    changed area-width => { App.area-changed(); }
+    changed area-height => { App.area-changed(); }
+
+    property <bool> roomy: self.width >= 760px;
+    property <bool> wide-home: true;
+    property <bool> wide-session: false;
+    property <bool> wide: App.view == View.session ? wide-session : wide-home;
+    property <bool> chrome: !App.full;
+    property <bool> live: App.current.status == Status.live;
+
+    public function focus-content() { focus-point.focus(); }
+    public function use-scheme(scheme: ColorScheme) { Palette.color-scheme = scheme; }
+    function filter(key: string, name: string) {
+        App.filter = key;
+        App.filter-name = name;
+        App.filter-changed();
+        App.show(View.home);
+    }
+
+    if Tokens.glass && root.chrome: Image {
+        width: 100%;
+        height: 100%;
+        source: Tokens.glow;
+        image-fit: fill;
+    }
+
+    // Takes the keyboard when a page has nothing better to give it to.
+    focus-point := FocusScope { focus-on-tab-navigation: false; }
+
+    // Given its size, so that what it shows can depend on the window's width.
+    VerticalLayout {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        if root.chrome: WindowMoveArea {
+            height: 56px;
+            TouchArea { double-clicked => { App.maximise(); } }
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 10px;
+                spacing: 6px;
+                VerticalLayout {
+                    alignment: center;
+                    Button {
+                        label: @tr("Show or hide sidebar");
+                        icon: Icons.sidebar;
+                        look: Look.ghost;
+                        clicked => {
+                            if (App.view == View.session) { root.wide-session = !root.wide-session; } else { root.wide-home = !root.wide-home; }
+                        }
+                    }
+                }
+                VerticalLayout { alignment: center; Logo { } }
+                if root.roomy: Label { text: "NexDesk"; font-weight: 600; }
+                Rectangle { width: 4px; }
+                VerticalLayout {
+                    alignment: center;
+                    Press {
+                        label: @tr("Connections");
+                        width: 44px;
+                        height: 36px;
+                        border-radius: Tokens.control;
+                        background: App.view != View.session ? Tokens.raised : self.hover ? Tokens.hover : transparent;
+                        clicked => { root.filter("all", ""); }
+                        Icon { d: Icons.home; }
+                    }
+                }
+                strip := Flickable {
+                    property <length> tab: max(108px, min(224px, self.width / max(1, App.tabs.length)));
+                    property <int> index: App.tab-index;
+                    interactive: false;
+                    horizontal-stretch: 1;
+                    min-width: 60px;
+                    content-width: max(self.width, self.tab * App.tabs.length);
+                    changed index => {
+                        self.content-x = max(self.width - self.content-width, min(0px, -(self.index - 1) * self.tab));
+                    }
+                    for item[i] in App.tabs: SessionTab {
+                        x: i * strip.tab;
+                        width: strip.tab - 4px;
+                        name: item.name;
+                        status: item.status;
+                        current: App.view == View.session && i == App.tab-index;
+                        clicked => { App.go(item.id); }
+                        close => { App.close-tab(item.id); }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Button {
+                        text: root.roomy ? @tr("Switch to") : "";
+                        label: @tr("Switch to");
+                        icon: Icons.search;
+                        ink: Tokens.text-2;
+                        clicked => { App.open-palette(); }
+                    }
+                }
+                HorizontalLayout {
+                    VerticalLayout { alignment: center; Button { width: 38px; label: @tr("Minimise"); icon: Icons.minimise; icon-size: 12px; look: Look.ghost; clicked => { App.minimise(); } } }
+                    VerticalLayout { alignment: center; Button { width: 38px; label: App.maximised ? @tr("Restore") : @tr("Maximise"); icon: App.maximised ? Icons.restore : Icons.maximise; icon-size: 12px; look: Look.ghost; clicked => { App.maximise(); } } }
+                    VerticalLayout { alignment: center; Button { width: 38px; label: @tr("Close"); icon: Icons.close; icon-size: 14px; look: Look.ghost; clicked => { App.quit(); } } }
+                }
+            }
+        }
+        HorizontalLayout {
+            padding: root.chrome ? 10px : 0px;
+            padding-top: 0px;
+            spacing: 10px;
+            vertical-stretch: 1;
+            if root.chrome && root.roomy: Rectangle {
+                width: root.wide ? 240px : 60px;
+                border-radius: Tokens.panel-radius;
+                border-width: 1px;
+                border-color: Tokens.edge;
+                background: Tokens.panel;
+                VerticalLayout {
+                    padding: 10px;
+                    spacing: 22px;
+                    VerticalLayout {
+                        spacing: 2px;
+                        vertical-stretch: 0;
+                        NavItem {
+                            label: @tr("All"); icon: Icons.all; count: App.count-all; wide: root.wide;
+                            current: App.view == View.home && App.filter == "all";
+                            clicked => { root.filter("all", ""); }
+                        }
+                        NavItem {
+                            label: @tr("Favourites"); icon: Icons.star; count: App.count-favourites; wide: root.wide;
+                            current: App.view == View.home && App.filter == "favourites";
+                            clicked => { root.filter("favourites", ""); }
+                        }
+                        NavItem {
+                            label: @tr("Recent"); icon: Icons.clock; count: App.count-recent; wide: root.wide;
+                            current: App.view == View.home && App.filter == "recent";
+                            clicked => { root.filter("recent", ""); }
+                        }
+                    }
+                    library := Flickable {
+                        vertical-stretch: 1;
+                        content-height: max(self.height, lists.preferred-height);
+                        lists := VerticalLayout {
+                            alignment: start;
+                            spacing: 22px;
+                            if root.wide && App.groups.length > 0: VerticalLayout {
+                                spacing: 2px;
+                                Note { text: "  " + @tr("Groups"); font-weight: 600; height: 22px; }
+                                for group in App.groups: NavItem {
+                                    label: group.name;
+                                    count: group.count;
+                                    current: App.view == View.home && App.filter == "g:" + group.name;
+                                    clicked => { root.filter("g:" + group.name, group.name); }
+                                }
+                            }
+                            if root.wide && App.tags.length > 0: VerticalLayout {
+                                spacing: 8px;
+                                padding-left: 10px;
+                                padding-right: 10px;
+                                Note { text: @tr("Tags"); font-weight: 600; }
+                                FlexboxLayout {
+                                    spacing: 6px;
+                                    for tag in App.tags: Press {
+                                        property <bool> on: App.filter == "#" + tag;
+                                        label: tag;
+                                        height: 28px;
+                                        border-radius: 14px;
+                                        border-width: 1px;
+                                        border-color: self.on ? Tokens.accent : Tokens.line;
+                                        background: self.on ? Tokens.accent-soft : self.hover ? Tokens.hover : transparent;
+                                        clicked => { if (self.on) { root.filter("all", ""); } else { root.filter("#" + tag, "#" + tag); } }
+                                        HorizontalLayout {
+                                            padding-left: 11px;
+                                            padding-right: 11px;
+                                            Label { text: tag; font-size: 13px; }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    NavItem {
+                        label: @tr("Settings"); icon: Icons.settings; wide: root.wide;
+                        current: App.view == View.settings;
+                        clicked => { App.show(View.settings); }
+                    }
+                }
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+                border-radius: root.chrome ? Tokens.panel-radius : 0px;
+                border-width: root.chrome ? 1px : 0px;
+                border-color: Tokens.edge;
+                background: root.chrome ? Tokens.panel : Tokens.backdrop;
+                if App.view == View.home: Home { }
+                if App.view == View.settings: Settings { }
+                VerticalLayout {
+                    visible: App.view == View.session;
+                    if root.chrome: HorizontalLayout {
+                        height: 50px;
+                        padding-left: 20px;
+                        padding-right: 8px;
+                        spacing: 6px;
+                        Label { text: App.current.host; font-family: Tokens.mono; font-size: 12.5px; min-width: 0px; }
+                        if root.roomy && root.live: security := HorizontalLayout {
+                            padding-left: 12px;
+                            spacing: 6px;
+                            property <color> ink: App.current.verified ? Tokens.text-2 : Tokens.warn;
+                            VerticalLayout { alignment: center; Icon { d: App.current.verified ? Icons.shield-ok : Icons.shield; ink: security.ink; } }
+                            Label { text: App.current.verified ? @tr("Certificate verified") : @tr("Certificate not verified"); font-size: 13px; color: security.ink; }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        if root.live: VerticalLayout {
+                            alignment: center;
+                            Button { text: root.roomy ? "Ctrl+Alt+Del" : ""; label: "Ctrl+Alt+Del"; icon: Icons.keyboard; look: Look.ghost; clicked => { App.ctrl-alt-del(); } }
+                        }
+                        if root.live: VerticalLayout {
+                            alignment: center;
+                            Button { text: root.roomy ? @tr("Full screen") : ""; label: @tr("Full screen"); icon: Icons.full; look: Look.ghost; clicked => { App.toggle-full(); } }
+                        }
+                        if root.live: VerticalLayout {
+                            alignment: center;
+                            Button { text: root.roomy ? @tr("Disconnect") : ""; label: @tr("Disconnect"); icon: Icons.power; look: Look.ghost; clicked => { App.close-tab(App.current.id); } }
+                        }
+                    }
+                    HorizontalLayout {
+                        padding: root.chrome ? 8px : 0px;
+                        padding-top: 0px;
+                        vertical-stretch: 1;
+                        area := Rectangle {
+                            border-radius: root.chrome ? 14px : 0px;
+                            background: Tokens.sunken;
+                            if App.view == View.session && !root.live: VerticalLayout {
+                                width: min(460px, parent.width - 64px);
+                                alignment: center;
+                                spacing: 12px;
+                                HorizontalLayout { alignment: start; Dot { status: App.current.status; size: 18px; } }
+                                Heading {
+                                    font-size: 24px;
+                                    wrap: word-wrap;
+                                    text: App.current.status != Status.bad
+                                        ? (App.current.status == Status.retry ? @tr("Reconnecting to {}", App.current.name) : @tr("Connecting to {}", App.current.name))
+                                        : App.current.bad-login ? @tr("Could not sign in to {}", App.current.name) : @tr("Could not reach {}", App.current.name);
+                                }
+                                Note {
+                                    font-size: 15px;
+                                    text: App.current.status == Status.retry ? @tr("The network connection dropped. NexDesk is trying again, and the session will continue where you left it.")
+                                        : App.current.status != Status.bad ? @tr("Checking the server and signing in.")
+                                        : App.current.bad-login ? @tr("Wrong user name or password. Your other sessions are not affected.")
+                                        : App.current.silent-port > 0 ? @tr("The server did not answer on port {}. Check that it is running and that this computer is on the right network. Your other sessions are not affected.", App.current.silent-port)
+                                        : @tr("{} Your other sessions are not affected.", App.current.error);
+                                }
+                                HorizontalLayout {
+                                    padding-top: 12px;
+                                    spacing: 8px;
+                                    alignment: start;
+                                    if App.current.status == Status.bad: Button { text: @tr("Try again"); look: Look.primary; clicked => { App.retry(); } }
+                                    if App.current.status == Status.bad: Button { text: @tr("Edit connection"); clicked => { App.edit(App.current.id); } }
+                                    Button {
+                                        text: App.current.status == Status.bad ? @tr("Close tab") : @tr("Cancel");
+                                        clicked => { App.close-tab(App.current.id); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if App.popup == Popup.editor: Editor { }
+    if App.popup == Popup.forget: ForgetAll { }
+    if App.popup == Popup.about: About { }
+    if App.popup == Popup.licences: Licences { }
+}

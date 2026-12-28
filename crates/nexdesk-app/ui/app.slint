@@ -1,0 +1,116 @@
+// NexDesk, KG Tech
+import { Status } from "controls.slint";
+
+export enum View { home, session, settings }
+export enum Popup { none, editor, forget, about, licences }
+export enum Problem { none, host, port }
+
+export struct Item {
+    id: int,
+    name: string,
+    host: string,
+    username: string,
+    tags: [string],
+    favourite: bool,
+    password-saved: bool,
+    used: string,
+    status: Status,
+}
+
+export struct Group { name: string, count: int }
+
+export struct Session {
+    id: int,
+    name: string,
+    host: string,
+    status: Status,
+    verified: bool,
+    bad-login: bool,
+    // The port that did not answer, or 0 for any other problem.
+    silent-port: int,
+    error: string,
+}
+
+export struct Form {
+    name: string,
+    host: string,
+    port: string,
+    username: string,
+    domain: string,
+    group: string,
+    tags: string,
+    favourite: bool,
+    // 0 fits the window, 1 is full screen, 2 is the fixed size below.
+    display: int,
+    fixed-size: string,
+    require-nla: bool,
+    remember: bool,
+}
+
+// Everything the main window shares with the Rust code.
+export global App {
+    in property <View> view;
+    in-out property <Popup> popup;
+    in property <bool> full;
+    in property <bool> maximised;
+    in property <string> storage-error;
+
+    // "all", "favourites", "recent", "g:<group>" or "#<tag>".
+    in-out property <string> filter: "all";
+    // The group or tag in the filter.
+    in-out property <string> filter-name;
+    in-out property <string> query;
+    in property <int> count-all;
+    in property <int> count-favourites;
+    in property <int> count-recent;
+    in property <[Group]> groups;
+    in property <[string]> tags;
+    in property <[Item]> top;
+    in property <[Item]> rows;
+    callback filter-changed();
+
+    in property <[Session]> tabs;
+    in property <int> tab-index;
+    in property <Session> current;
+
+    in-out property <Form> form;
+    in property <bool> is-saved;
+    in property <bool> password-saved;
+    in property <Problem> problem;
+
+    in property <string> theme: "system";
+    in property <string> language: "en";
+    in property <bool> require-nla: true;
+    in property <string> version;
+    in property <string> licences;
+
+    callback open(int);
+    callback star(int);
+    callback edit(int);
+    callback new-connection();
+    callback save();
+    callback delete();
+    callback replace-password();
+    callback forget-password();
+    callback forget-all();
+    callback set(string, string);
+
+    callback show(View);
+    callback go(int);
+    callback close-tab(int);
+    callback retry();
+    callback ctrl-alt-del();
+    callback toggle-full();
+    callback open-palette();
+    callback area-changed();
+
+    callback minimise();
+    callback maximise();
+    callback quit();
+
+    // Text that the Rust code needs in the chosen language.
+    pure public function sign-in-text(host: string) -> string { return @tr("Sign in to {}", host); }
+    pure public function today(time: string) -> string { return @tr("Today {}", time); }
+    pure public function yesterday() -> string { return @tr("Yesterday"); }
+    pure public function never() -> string { return @tr("Never"); }
+}

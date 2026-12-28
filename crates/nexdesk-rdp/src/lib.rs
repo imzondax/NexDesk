@@ -1,0 +1,71 @@
+// NexDesk, KG Tech
+//! RDP sessions as native child windows, behind an engine-neutral interface.
+mod mstscax;
+
+pub use mstscax::MstscaxEngine;
+use zeroize::Zeroizing;
+
+/// Deliberately has no `Debug`, so a password cannot end up in a log by accident.
+pub struct Target {
+    pub host: String,
+    pub port: u16,
+    /// `user`, `DOMAIN\user` or `user@domain`.
+    pub username: String,
+    /// UTF-16. Wiped as soon as the engine has passed it on.
+    pub password: Zeroizing<Vec<u16>>,
+    /// Fixed remote resolution. `None` follows the window size.
+    pub resolution: Option<(u16, u16)>,
+    /// Refuse servers without Network Level Authentication.
+    pub require_nla: bool,
+}
+
+/// Physical pixels, relative to the parent window.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Bounds {
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Failure {
+    /// The server rejected the user name or password.
+    pub bad_login: bool,
+    /// The server did not answer at all.
+    pub unreachable: bool,
+    pub text: String,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Event {
+    /// The user is signed in. `verified` tells whether the server proved its identity.
+    Connected {
+        verified: bool,
+    },
+    /// The network dropped and the engine is trying again by itself.
+    Reconnecting,
+    Reconnected,
+    /// Always the last event, sent once everything is cleaned up. `None` means a normal end.
+    Closed(Option<Failure>),
+}
+
+pub trait RdpEngine {
+    /// Starts connecting and returns at once. Events arrive on another thread.
+    fn open(
+        &self,
+        parent: isize,
+        bounds: Bounds,
+        target: Target,
+        on_event: Box<dyn Fn(Event) + Send>,
+    ) -> Box<dyn RdpSession>;
+}
+
+/// No call waits for the session, so a hung one cannot block the caller.
+pub trait RdpSession {
+    fn place(&self, bounds: Bounds);
+    fn set_visible(&self, visible: bool);
+    fn focus(&self);
+    fn send_ctrl_alt_del(&self);
+    fn disconnect(&self);
+}

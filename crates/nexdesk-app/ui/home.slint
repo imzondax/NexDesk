@@ -1,0 +1,219 @@
+// NexDesk, KG Tech
+import { Tokens, Icons } from "tokens.slint";
+import { Button, Chip, Divider, Dot, Heading, Icon, Input, Label, Look, Note, Page, Press, Status } from "controls.slint";
+import { App, Item } from "app.slint";
+
+component Card inherits Press {
+    in property <Item> item;
+    label: action.text + " " + item.name;
+    height: 108px;
+    border-radius: Tokens.card;
+    border-width: 1px;
+    border-color: self.hover ? Tokens.accent : Tokens.edge;
+    background: Tokens.surface;
+    animate border-color { duration: Tokens.quick; }
+    VerticalLayout {
+        padding: 15px;
+        spacing: 12px;
+        HorizontalLayout {
+            spacing: 10px;
+            VerticalLayout { alignment: center; Dot { status: root.item.status; } }
+            Label { text: root.item.name; font-size: 15px; font-weight: 600; horizontal-stretch: 1; min-width: 0px; }
+            if root.item.favourite: VerticalLayout {
+                alignment: center;
+                Icon { d: Icons.star; filled: true; ink: Tokens.accent; }
+            }
+        }
+        Label { text: root.item.host; font-family: Tokens.mono; font-size: 12.5px; color: Tokens.text-2; min-width: 0px; }
+        HorizontalLayout {
+            spacing: 8px;
+            Label { text: root.item.used; font-size: 13px; color: Tokens.text-2; horizontal-stretch: 1; min-width: 0px; }
+            action := Label {
+                text: root.item.status == Status.none ? @tr("Connect") : @tr("Switch");
+                font-size: 13px;
+                font-weight: 600;
+                color: Tokens.accent-text;
+            }
+        }
+    }
+}
+
+export component Home inherits Page {
+    // Less important columns go first when the window is narrow.
+    property <length> table: self.visible-width - 2 * edge;
+    property <length> edge: self.visible-width < 760px ? 16px : 32px;
+    property <bool> all-columns: table >= 820px;
+    property <bool> show-user: table >= 600px;
+    property <length> name-width: table * (all-columns ? 0.25 : show-user ? 0.34 : 0.42);
+    property <length> host-width: table * (all-columns ? 0.20 : show-user ? 0.25 : 0.30);
+    property <length> user-width: table * (all-columns ? 0.155 : 0.19);
+    property <length> tag-width: table * 0.125;
+    property <length> used-width: table * 0.10;
+    property <bool> show-top: App.filter == "all" && App.query == "" && App.top.length > 0;
+    property <int> columns: max(1, min(4, floor((table + 12px) / 207px)));
+
+    public function focus-filter() { filter.focus(); }
+
+    VerticalLayout {
+        width: root.visible-width;
+        padding: root.edge;
+        padding-top: 24px;
+        padding-bottom: 24px;
+        spacing: 24px;
+        alignment: start;
+        HorizontalLayout {
+            spacing: 12px;
+            Heading {
+                text: App.filter == "all" ? @tr("Connections")
+                    : App.filter == "favourites" ? @tr("Favourites")
+                    : App.filter == "recent" ? @tr("Recent") : App.filter-name;
+                font-size: 28px;
+                horizontal-stretch: 1;
+                min-width: 0px;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+            filter := Input {
+                label: @tr("Filter connections");
+                placeholder: self.label;
+                icon: Icons.search;
+                preferred-width: 300px;
+                max-width: 300px;
+                text <=> App.query;
+                edited => { App.filter-changed(); }
+            }
+            Button { text: @tr("New connection"); icon: Icons.plus; look: Look.primary; clicked => { App.new-connection(); } }
+        }
+        if App.storage-error != "": Note { text: @tr("Could not read or save: {}", App.storage-error); color: Tokens.bad; }
+        if root.show-top: VerticalLayout {
+            spacing: 12px;
+            Heading { text: @tr("Most used"); }
+            FlexboxLayout {
+                spacing: 12px;
+                for item in App.top: Card {
+                    item: item;
+                    width: (root.table - 12px * (root.columns - 1)) / root.columns;
+                    clicked => { App.open(item.id); }
+                }
+            }
+        }
+        VerticalLayout {
+            spacing: 12px;
+            if root.show-top: Heading { text: @tr("All connections"); }
+            if App.rows.length > 0: Rectangle {
+                border-radius: Tokens.card;
+                border-width: 1px;
+                border-color: Tokens.edge;
+                background: Tokens.surface;
+                VerticalLayout {
+                    padding: 1px;
+                    HorizontalLayout {
+                        height: 36px;
+                        padding-left: 18px;
+                        padding-right: 12px;
+                        spacing: 12px;
+                        Note { text: @tr("Name"); width: root.name-width - 18px; vertical-alignment: center; }
+                        Note { text: @tr("Host"); width: root.host-width - 12px; vertical-alignment: center; }
+                        if root.show-user: Note { text: @tr("Username"); width: root.user-width - 12px; vertical-alignment: center; }
+                        if root.all-columns: Note { text: @tr("Tags"); width: root.tag-width - 12px; vertical-alignment: center; }
+                        if root.all-columns: Note { text: @tr("Last used"); width: root.used-width - 12px; vertical-alignment: center; }
+                        Rectangle { }
+                    }
+                    // shortcut: every row exists at once, move to a ListView when someone keeps several hundred.
+                    for item[i] in App.rows: VerticalLayout {
+                        Divider { }
+                        Rectangle {
+                            height: 44px;
+                            background: over.has-hover ? Tokens.hover : transparent;
+                            border-bottom-left-radius: i == App.rows.length - 1 ? Tokens.card - 1px : 0px;
+                            border-bottom-right-radius: self.border-bottom-left-radius;
+                            over := TouchArea { double-clicked => { App.open(item.id); } }
+                            HorizontalLayout {
+                                padding-left: 18px;
+                                padding-right: 12px;
+                                spacing: 12px;
+                                HorizontalLayout {
+                                    width: root.name-width - 18px;
+                                    spacing: 10px;
+                                    VerticalLayout {
+                                        alignment: center;
+                                        Button {
+                                            label: item.favourite ? @tr("Remove {} from favourites", item.name) : @tr("Add {} to favourites", item.name);
+                                            look: Look.ghost;
+                                            icon: Icons.star;
+                                            icon-filled: item.favourite;
+                                            ink: item.favourite ? Tokens.accent : Tokens.line-strong;
+                                            width: 28px;
+                                            height: 28px;
+                                            clicked => { App.star(item.id); }
+                                        }
+                                    }
+                                    Label { text: item.name; font-weight: 600; min-width: 0px; }
+                                    if item.status != Status.none: VerticalLayout { alignment: center; Dot { status: item.status; } }
+                                    Rectangle { horizontal-stretch: 1; }
+                                }
+                                Label { text: item.host; width: root.host-width - 12px; font-family: Tokens.mono; font-size: 12.5px; }
+                                if root.show-user: HorizontalLayout {
+                                    width: root.user-width - 12px;
+                                    spacing: 8px;
+                                    Label { text: item.username; min-width: 0px; }
+                                    if item.password-saved: VerticalLayout {
+                                        alignment: center;
+                                        Icon { d: Icons.key; ink: Tokens.text-2; accessible-role: image; accessible-label: @tr("Login saved"); }
+                                    }
+                                    Rectangle { horizontal-stretch: 1; }
+                                }
+                                if root.all-columns: Rectangle {
+                                    width: root.tag-width - 12px;
+                                    clip: true;
+                                    HorizontalLayout {
+                                        alignment: start;
+                                        spacing: 6px;
+                                        for tag in item.tags: VerticalLayout { alignment: center; Chip { text: tag; } }
+                                    }
+                                }
+                                if root.all-columns: Label { text: item.used; width: root.used-width - 12px; color: Tokens.text-2; }
+                                HorizontalLayout {
+                                    horizontal-stretch: 1;
+                                    alignment: end;
+                                    spacing: 4px;
+                                    VerticalLayout {
+                                        alignment: center;
+                                        Button { label: @tr("Edit {}", item.name); icon: Icons.edit; look: Look.ghost; clicked => { App.edit(item.id); } }
+                                    }
+                                    VerticalLayout {
+                                        alignment: center;
+                                        Button {
+                                            text: item.status == Status.none ? @tr("Connect") : @tr("Switch");
+                                            label: self.text + " " + item.name;
+                                            min-width: 78px;
+                                            clicked => { App.open(item.id); }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if App.rows.length == 0: Rectangle {
+                border-radius: Tokens.card;
+                border-width: 1px;
+                border-color: Tokens.edge;
+                background: Tokens.surface;
+                VerticalLayout {
+                    padding: 24px;
+                    spacing: 12px;
+                    Label { text: App.count-all == 0 ? @tr("No connections yet.") : @tr("No connections match."); }
+                    if App.count-all > 0: HorizontalLayout {
+                        alignment: start;
+                        Button {
+                            text: @tr("Clear filters");
+                            clicked => { App.query = ""; App.filter = "all"; App.filter-changed(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

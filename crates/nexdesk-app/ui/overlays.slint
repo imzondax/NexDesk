@@ -1,0 +1,172 @@
+// NexDesk, KG Tech
+import { Palette } from "std-widgets.slint";
+import { Tokens, Icons } from "tokens.slint";
+import { Button, Divider, Dot, Input, Icon, Keys, Label, Look, Note, Press, Status } from "controls.slint";
+
+// Windows of their own, because a native session window covers everything that Slint draws below it.
+
+export struct Part { text: string, hit: bool }
+
+export struct Choice {
+    id: int,
+    // Set on the first choice of a section.
+    first-session: bool,
+    first-saved: bool,
+    name: [Part],
+    plain-name: string,
+    host: string,
+    keys: string,
+    status: Status,
+}
+
+export component QuickSwitch inherits Window {
+    title: @tr("Switch to");
+    no-frame: true;
+    background: Tokens.window;
+    default-font-family: Tokens.font;
+    default-font-size: 14px;
+    width: 620px;
+    preferred-height: content.preferred-height;
+    in property <[Choice]> choices;
+    in-out property <string> query;
+    in-out property <int> selected;
+    out property <length> wanted-height: content.preferred-height;
+    callback edited();
+    callback pick(int);
+    callback dismiss();
+    // The keyboard went elsewhere. Windows also moves it around while the window appears.
+    in property <bool> settled;
+    callback left();
+    callback resized();
+    changed wanted-height => { root.resized(); }
+    changed selected => { list.show(); }
+    public function take-keyboard() { input.focus(); }
+    forward-focus: input;
+    // Clicking anywhere else closes the list.
+    property <bool> typing: input.typing;
+    changed typing => { if (!root.typing && root.settled) { root.left(); } }
+    FocusScope {
+        capture-key-pressed(event) => {
+            if (event.text == Key.Escape) { root.dismiss(); return accept; }
+            if (event.text == Key.Return && root.choices.length > 0) { root.pick(root.choices[root.selected].id); return accept; }
+            if (event.text == Key.DownArrow && root.choices.length > 0) {
+                root.selected = mod(root.selected + 1, root.choices.length);
+                return accept;
+            }
+            if (event.text == Key.UpArrow && root.choices.length > 0) {
+                root.selected = mod(root.selected + root.choices.length - 1, root.choices.length);
+                return accept;
+            }
+            return reject;
+        }
+        content := VerticalLayout {
+            input := Input {
+                label: @tr("Type a name or host");
+                placeholder: self.label;
+                icon: Icons.search;
+                height: 58px;
+                border-width: 0px;
+                background: transparent;
+                text <=> root.query;
+                edited => { root.edited(); }
+            }
+            Divider { }
+            list := Flickable {
+                height: min(420px, rows.preferred-height);
+                content-height: rows.preferred-height;
+                public function show() {
+                    // Rows are 44 high, and each section starts with a 32 high heading.
+                    if (root.selected * 44px + self.content-y < 0px) {
+                        self.content-y = -root.selected * 44px;
+                    } else if ((root.selected + 1) * 44px + 80px + self.content-y > self.height) {
+                        self.content-y = max(self.height - self.content-height, self.height - (root.selected + 1) * 44px - 80px);
+                    }
+                }
+                rows := VerticalLayout {
+                    padding: 8px;
+                    for choice[i] in root.choices: VerticalLayout {
+                        if choice.first-session || choice.first-saved: Note {
+                            text: "   " + (choice.first-session ? @tr("Open sessions") : @tr("Saved connections"));
+                            font-weight: 600;
+                            height: 32px;
+                            vertical-alignment: center;
+                        }
+                        Press {
+                            label: choice.plain-name;
+                            tab-stop: false;
+                            height: 44px;
+                            border-radius: 14px;
+                            background: i == root.selected ? Tokens.accent-soft : self.hover ? Tokens.hover : transparent;
+                            clicked => { root.pick(choice.id); }
+                            HorizontalLayout {
+                                padding-left: 14px;
+                                padding-right: 14px;
+                                spacing: 12px;
+                                VerticalLayout { alignment: center; Dot { status: choice.status; } }
+                                HorizontalLayout {
+                                    for part in choice.name: VerticalLayout {
+                                        alignment: center;
+                                        Label { text: part.text; color: part.hit ? Tokens.accent-text : Tokens.text; font-weight: part.hit ? 700 : 400; }
+                                        Rectangle { height: 1px; background: part.hit ? Tokens.accent-text : transparent; }
+                                    }
+                                }
+                                Label { text: choice.host; font-family: Tokens.mono; font-size: 12.5px; color: Tokens.text-2; horizontal-stretch: 1; min-width: 0px; }
+                                if choice.keys != "": VerticalLayout { alignment: center; Keys { text: choice.keys; } }
+                            }
+                        }
+                    }
+                    if root.choices.length == 0: Note { text: @tr("No connections match."); height: 44px; vertical-alignment: center; }
+                }
+            }
+            Divider { }
+            HorizontalLayout {
+                padding: 12px;
+                padding-left: 22px;
+                spacing: 6px;
+                alignment: start;
+                Keys { text: "↑↓"; }
+                Note { text: @tr("choose"); vertical-alignment: center; }
+                Rectangle { width: 8px; }
+                Keys { text: "Enter"; }
+                Note { text: @tr("open"); vertical-alignment: center; }
+                Rectangle { width: 8px; }
+                Keys { text: "Esc"; }
+                Note { text: @tr("close"); vertical-alignment: center; }
+            }
+        }
+    }
+    public function use-scheme(scheme: ColorScheme) { Palette.color-scheme = scheme; }
+}
+
+export component FullBar inherits Window {
+    title: @tr("Full screen");
+    no-frame: true;
+    background: Tokens.window;
+    default-font-family: Tokens.font;
+    default-font-size: 14px;
+    in property <string> name;
+    in property <Status> status;
+    out property <length> wanted-width: content.preferred-width;
+    callback resized();
+    callback previous();
+    callback next();
+    callback open-palette();
+    callback exit();
+    changed wanted-width => { root.resized(); }
+    height: 44px;
+    preferred-width: content.preferred-width;
+    content := HorizontalLayout {
+        padding: 5px;
+        padding-left: 18px;
+        spacing: 4px;
+        VerticalLayout { alignment: center; Dot { status: root.status; } }
+        Rectangle { width: 2px; }
+        Label { text: root.name; font-weight: 600; max-width: 320px; }
+        Rectangle { width: 6px; }
+        Button { label: @tr("Previous session"); icon: Icons.previous; look: Look.ghost; clicked => { root.previous(); } }
+        Button { label: @tr("Next session"); icon: Icons.next; look: Look.ghost; clicked => { root.next(); } }
+        Button { text: @tr("Switch to"); look: Look.ghost; clicked => { root.open-palette(); } }
+        Button { text: @tr("Exit full screen"); clicked => { root.exit(); } }
+    }
+    public function use-scheme(scheme: ColorScheme) { Palette.color-scheme = scheme; }
+}

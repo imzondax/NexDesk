@@ -1,0 +1,117 @@
+// NexDesk, KG Tech
+import { Tokens } from "tokens.slint";
+import { Button, Divider, Heading, Keys, Label, Look, Note, Page, Segments, Switch } from "controls.slint";
+import { App, Popup } from "app.slint";
+
+component Row inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> note;
+    spacing: 24px;
+    VerticalLayout {
+        horizontal-stretch: 1;
+        alignment: center;
+        Label { text: root.title; wrap: word-wrap; }
+        if root.note != "": Note { text: root.note; }
+    }
+    VerticalLayout {
+        horizontal-stretch: 0;
+        alignment: center;
+        @children
+    }
+}
+
+export component Settings inherits Page {
+    VerticalLayout {
+        width: root.visible-width;
+        padding: 32px;
+        padding-top: 28px;
+        alignment: start;
+        HorizontalLayout {
+            alignment: start;
+            VerticalLayout {
+                width: min(760px, root.visible-width - 64px);
+                spacing: 36px;
+                Heading { text: @tr("Settings"); font-size: 28px; }
+                if App.storage-error != "": Note { text: @tr("Could not read or save: {}", App.storage-error); color: Tokens.bad; }
+                VerticalLayout {
+                    spacing: 16px;
+                    Heading { text: @tr("Appearance"); }
+                    Row {
+                        title: @tr("Theme");
+                        Segments {
+                            labels: [@tr("Follow Windows"), @tr("Light"), @tr("Dark")];
+                            current: App.theme == "light" ? 1 : App.theme == "dark" ? 2 : 0;
+                            picked(i) => { App.set("theme", i == 1 ? "light" : i == 2 ? "dark" : "system"); }
+                        }
+                    }
+                    Row {
+                        title: @tr("Language");
+                        Segments {
+                            labels: ["Norsk bokmål", "English"];
+                            current: App.language == "nb" ? 0 : 1;
+                            picked(i) => { App.set("language", i == 0 ? "nb" : "en"); }
+                        }
+                    }
+                }
+                VerticalLayout {
+                    spacing: 16px;
+                    Heading { text: @tr("Security"); }
+                    Row {
+                        title: @tr("Require Network Level Authentication");
+                        note: @tr("Default for new connections.");
+                        nla := Switch {
+                            label: @tr("Require Network Level Authentication");
+                            checked: App.require-nla;
+                            clicked => { App.set("require-nla", App.require-nla ? "0" : "1"); }
+                        }
+                    }
+                    Row {
+                        title: @tr("Saved passwords");
+                        note: @tr("Kept in Windows Credential Manager, not in NexDesk’s own files.");
+                        Button { text: @tr("Forget all"); look: Look.danger; clicked => { App.popup = Popup.forget; } }
+                    }
+                }
+                VerticalLayout {
+                    spacing: 12px;
+                    Heading { text: @tr("Shortcuts"); }
+                    Note { text: @tr("These also work while a remote session has the keyboard."); font-size: 14px; }
+                    Rectangle {
+                        border-radius: Tokens.card;
+                        border-width: 1px;
+                        border-color: Tokens.edge;
+                        background: Tokens.surface;
+                        VerticalLayout {
+                            for shortcut[i] in [
+                                { title: @tr("Next session"), keys: "Ctrl+Tab" },
+                                { title: @tr("Go to session 1–9"), keys: "Ctrl+1–9" },
+                                { title: @tr("Switch to session or connection"), keys: "Ctrl+Shift+Space" },
+                                { title: @tr("Full screen on or off"), keys: "Ctrl+Alt+Break" },
+                            ]: VerticalLayout {
+                                if i > 0: Divider { }
+                                HorizontalLayout {
+                                    height: 44px;
+                                    padding-left: 18px;
+                                    padding-right: 18px;
+                                    Label { text: shortcut.title; width: 60%; }
+                                    HorizontalLayout {
+                                        alignment: start;
+                                        VerticalLayout { alignment: center; Keys { text: shortcut.keys; } }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                VerticalLayout {
+                    spacing: 20px;
+                    Divider { }
+                    HorizontalLayout {
+                        Label { text: "NexDesk"; }
+                        Label { text: " – KG Tech"; color: Tokens.text-2; horizontal-stretch: 1; }
+                        Button { text: @tr("About NexDesk"); clicked => { App.popup = Popup.about; } }
+                    }
+                }
+            }
+        }
+    }
+}
