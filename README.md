@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/icon.svg" width="112" alt=""></p>
-<h1 align="center">NexDesk</h1>
-<p align="center">A fast, tidy remote desktop manager for Windows. By KG Tech.</p>
+<h1 align="center">NexDesk: RDP client and remote desktop manager for Windows</h1>
+<p align="center">Free, fast and tidy. Every remote desktop session in its own tab. By KG Tech.</p>
 <p align="center">
   <a href="https://github.com/imzondax/NexDesk/releases"><img src="https://img.shields.io/github/downloads/imzondax/NexDesk/total?label=downloads&color=0b6e77" alt="Total downloads"></a>
   <a href="https://github.com/imzondax/NexDesk/releases"><img src="https://img.shields.io/github/v/release/imzondax/NexDesk?include_prereleases&label=version&color=0b6e77" alt="Newest version"></a>
@@ -8,13 +8,18 @@
 </p>
 <p align="center">
   <a href="https://github.com/imzondax/NexDesk/releases"><b>Download</b></a> ·
-  <a href="https://imzondax.github.io/NexDesk/"><b>Preview page</b></a>
+  <a href="https://imzondax.github.io/NexDesk/"><b>Preview page</b></a> ·
+  <a href="https://github.com/imzondax/NexDesk/discussions/categories/ideas"><b>Suggest a feature</b></a> ·
+  <a href="https://github.com/imzondax/NexDesk/issues/new?template=bug.yml"><b>Report a bug</b></a>
 </p>
 
-![NexDesk showing a list of saved connections](docs/images/home-light.png)
+![NexDesk, a remote desktop manager for Windows, showing a list of saved RDP connections](docs/images/home-light.png)
 
 > **Early preview.** The app, its shortcuts and its installer are tested automatically, but signing in to real
-> servers has had little testing so far. Please [report problems](https://github.com/imzondax/NexDesk/issues).
+> servers has had little testing so far. Please [report problems](https://github.com/imzondax/NexDesk/issues/new?template=bug.yml).
+
+NexDesk is for anyone who uses Remote Desktop Connection (mstsc) with more than one Windows PC or server. It uses the
+remote desktop control that is built into Windows, and adds tabs, saved connections and fast switching.
 
 ## Features
 
@@ -56,6 +61,13 @@ NexDesk needs 64-bit Windows 10 or 11. It has only been tested on Windows 11.
   use it only with servers you trust.
 - **Malware that runs as your Windows user could still read saved passwords.** This is true for every program that
   uses Credential Manager. Leave "Remember login" off for servers where that matters.
+
+## Ideas and bugs
+
+- **Ideas:** post them on the [suggestion board](https://github.com/imzondax/NexDesk/discussions/categories/ideas), and vote for the ones you want most.
+- **Bugs:** use the [bug form](https://github.com/imzondax/NexDesk/issues/new?template=bug.yml). Leave out passwords and server names, because
+  everyone can read it.
+- **Security problems:** [report them privately](https://github.com/imzondax/NexDesk/security/advisories/new).
 
 ## Build it yourself
 

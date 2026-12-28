@@ -1,0 +1,49 @@
+name: Report a bug
+description: Something in NexDesk does not work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for helping. English and Norwegian are both fine.
+
+        **Everyone can read this.** Leave out passwords, and hide server names, addresses and user names in text and screenshots.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we make it happen again?
+      placeholder: |
+        1. Open ...
+        2. Click ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: NexDesk version
+      description: You find it in Settings.
+      placeholder: 0.1.3
+    validations:
+      required: true
+  - type: dropdown
+    id: windows
+    attributes:
+      label: Windows on your computer
+      options: [Windows 11, Windows 10, Other]
+    validations:
+      required: true
+  - type: input
+    id: server
+    attributes:
+      label: Windows on the server, if a server is involved
+      placeholder: Windows Server 2022
+  - type: textarea
+    id: more
+    attributes:
+      label: Screenshots or anything else

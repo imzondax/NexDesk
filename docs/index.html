@@ -4,11 +4,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NexDesk: remote desktops in tabs</title>
-<meta name="description" content="A fast, tidy remote desktop manager for Windows, in English and Norwegian.">
-<meta property="og:title" content="NexDesk">
-<meta property="og:description" content="A fast, tidy remote desktop manager for Windows, in English and Norwegian.">
-<meta property="og:image" content="https://imzondax.github.io/NexDesk/images/home-light.png">
+<title>NexDesk: free RDP client with tabs for Windows</title>
+<meta name="description" content="NexDesk is a free RDP client and remote desktop manager for Windows 10 and 11. Keep every server in a tab, switch instantly and see which ones are online.">
+<link rel="canonical" href="https://imzondax.github.io/NexDesk/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://imzondax.github.io/NexDesk/">
+<meta property="og:title" content="NexDesk: free RDP client with tabs for Windows">
+<meta property="og:description" content="NexDesk is a free RDP client and remote desktop manager for Windows 10 and 11. Keep every server in a tab, switch instantly and see which ones are online.">
+<meta property="og:image" content="https://imzondax.github.io/NexDesk/images/social.png">
+<meta property="og:image:alt" content="NexDesk, a remote desktop manager for Windows">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"SoftwareApplication","name":"NexDesk","description":"NexDesk is a free RDP client and remote desktop manager for Windows 10 and 11. Keep every server in a tab, switch instantly and see which ones are online.","url":"https://imzondax.github.io/NexDesk/","image":"https://imzondax.github.io/NexDesk/images/social.png","screenshot":"https://imzondax.github.io/NexDesk/images/home-light.png","downloadUrl":"https://github.com/imzondax/NexDesk/releases","applicationCategory":"UtilitiesApplication","operatingSystem":"Windows 10, Windows 11","inLanguage":["en","nb"],"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"author":{"@type":"Organization","name":"KG Tech"}}
+</script>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <style>
 :root{color-scheme:light dark;--bg:#e2ebee;--g1:#b9e0e2;--g2:#c9d5ee;--g3:#f1ddcd;--panel:rgba(255,255,255,.6);--edge:rgba(255,255,255,.85);--line:rgba(20,58,70,.15);--text:#10191c;--text2:#415056;--accent:#0b6e77;--on:#fff}
@@ -48,7 +56,7 @@ footer a:last-child{margin-left:auto}
 <header><img src="icon.svg" width="36" height="36" alt=""><span>NexDesk</span><a href="https://github.com/imzondax/NexDesk">GitHub</a></header>
 <main>
 <h1>Your remote desktops, one tab away</h1>
-<p class="soft">NexDesk keeps your Windows servers in tabs, so switching between them doesn’t mean reconnecting. For Windows 10 and 11, in English and Norwegian.</p>
+<p class="soft">NexDesk is a free RDP client and remote desktop manager. It keeps your Windows servers in tabs, so switching between them doesn’t mean reconnecting. For Windows 10 and 11, in English and Norwegian.</p>
 <div class="get">
   <a class="button" id="download" href="https://github.com/imzondax/NexDesk/releases">Download for Windows</a>
   <span class="count" id="count" hidden><strong id="number"></strong><span id="word">downloads</span></span>
@@ -88,13 +96,26 @@ footer a:last-child{margin-left:auto}
   <img class="shot" src="images/editor.png" width="1280" height="800" loading="lazy" alt="Editing a connection that has a saved password">
 </section>
 
+<section class="pair" style="align-items:start">
+  <div>
+    <h2>What should NexDesk do next?</h2>
+    <p>Post your idea on the suggestion board, and vote for the ones you want most.</p>
+    <p><a href="https://github.com/imzondax/NexDesk/discussions/categories/ideas">Open the suggestion board</a></p>
+  </div>
+  <div>
+    <h2>Found a bug?</h2>
+    <p>Tell us what happened and how to make it happen again. Leave out passwords and server names, because everyone can read it.</p>
+    <p><a href="https://github.com/imzondax/NexDesk/issues/new?template=bug.yml">Report a bug</a></p>
+  </div>
+</section>
+
 <section class="note">
   <h2>If Windows warns you</h2>
   <p>The installer has no code-signing certificate yet, so Windows may say “Windows protected your PC”. If you downloaded it from here, choose More info, then Run anyway.</p>
   <p class="soft">You can compare the file with the SHA-256 checksum on the <a href="https://github.com/imzondax/NexDesk/releases">release page</a>.</p>
 </section>
 </main>
-<footer><span>© 2026 KG Tech</span><a href="https://github.com/imzondax/NexDesk/issues">Report a problem</a><a href="https://slint.dev"><img src="https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-light.svg" width="110" alt="Made with Slint"></a></footer>
+<footer><span>© 2026 KG Tech</span><a href="https://github.com/imzondax/NexDesk/discussions/categories/ideas">Suggest a feature</a><a href="https://github.com/imzondax/NexDesk/issues/new?template=bug.yml">Report a bug</a><a href="https://slint.dev"><img src="https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-light.svg" width="110" alt="Made with Slint"></a></footer>
 <script>
 // Counts installer downloads in every release. Without an answer the page works as plain links.
 fetch('https://api.github.com/repos/imzondax/NexDesk/releases?per_page=100').then(r => r.ok ? r.json() : Promise.reject(r.status)).then(releases => {

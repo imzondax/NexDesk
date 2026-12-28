@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Suggest a feature
+    url: https://github.com/imzondax/NexDesk/discussions/categories/ideas
+    about: Post an idea, or vote for the ones you want most.
+  - name: Ask a question
+    url: https://github.com/imzondax/NexDesk/discussions/categories/q-a
+    about: Get help with NexDesk.
+  - name: Report a security problem
+    url: https://github.com/imzondax/NexDesk/security/advisories/new
+    about: Only the developer sees it. Please do not report security problems in public.

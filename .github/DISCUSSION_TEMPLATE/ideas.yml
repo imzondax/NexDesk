@@ -1,0 +1,15 @@
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please search first, and vote for the idea if it is already here. English and Norwegian are both fine.
+  - type: textarea
+    id: need
+    attributes:
+      label: What would you like to do, and why?
+    validations:
+      required: true
+  - type: textarea
+    id: how
+    attributes:
+      label: How could it work in NexDesk?
