@@ -36,3 +36,11 @@ Signing in can take over a session that is already open on that server.
 22. [ ] Sign in with a key file that has a password. Windows asks for it, and "remember me" stops it from asking again.
 23. [ ] Connect to a server that asks for a one-time code after the password. Windows shows the question.
 24. [ ] Move the window to a monitor with another scale. The text changes size and stays sharp.
+
+## Serial, Telnet, Rlogin and Raw
+
+25. [ ] Connect a console cable to a switch or router and choose its port. Press Enter: the prompt appears, and commands work.
+26. [ ] Pull out the cable while connected. The tab says that the connection was lost, and NexDesk does not hang.
+27. [ ] Open the same port in another program first. NexDesk says that another program is using it.
+28. [ ] Connect to real equipment with Telnet. The password is not shown while you type it, and `exit` closes the tab.
+29. [ ] Connect to a real server with Rlogin. It asks for a password or lets you in, and resizing the window works in `vim`.

@@ -1,11 +1,11 @@
 // NexDesk, KG Tech
-use crate::model::{Connection, InvalidConnection, Kind, parse_tags};
+use crate::model::{Connection, InvalidConnection, Kind, Serial, parse_tags};
 use rusqlite::{Connection as Db, params};
 use std::collections::HashMap;
 use std::path::Path;
 use thiserror::Error;
 
-const SCHEMA_VERSION: i64 = 5;
+const SCHEMA_VERSION: i64 = 6;
 const DAY: i64 = 86_400;
 /// A use counts half as much after this many days.
 const HALF_LIFE_DAYS: f64 = 14.0;
@@ -91,6 +91,9 @@ impl Storage {
                 ALTER TABLE connection ADD COLUMN key_file TEXT NOT NULL DEFAULT '';",
             )?;
         }
+        if version < 6 {
+            tx.execute_batch("ALTER TABLE connection ADD COLUMN serial TEXT NOT NULL DEFAULT '';")?;
+        }
         tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         tx.commit()?;
         Ok(Self { db })
@@ -120,12 +123,17 @@ impl Storage {
             match c.kind {
                 Kind::Rdp => "rdp",
                 Kind::Ssh => "ssh",
+                Kind::Serial => "serial",
+                Kind::Telnet => "telnet",
+                Kind::Rlogin => "rlogin",
+                Kind::Raw => "raw",
             },
-            c.key_file
+            c.key_file,
+            serial_text(c.serial)
         ];
         let Some(id) = c.id else {
             self.db.execute(
-                "INSERT INTO connection VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17)",
+                "INSERT INTO connection VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18)",
                 values,
             )?;
             return Ok(self.db.last_insert_rowid());
@@ -133,7 +141,7 @@ impl Storage {
         let changed = self.db.execute(
             "UPDATE connection SET name=?2, host=?3, port=?4, username=?5, domain=?6, grp=?7,
              tags=?8, favourite=?9, width=?10, height=?11, fullscreen=?12, require_nla=?13,
-             share_drives=?14, share_clipboard=?15, kind=?16, key_file=?17 WHERE id=?1",
+             share_drives=?14, share_clipboard=?15, kind=?16, key_file=?17, serial=?18 WHERE id=?1",
             values,
         )?;
         if changed == 0 {
@@ -186,7 +194,7 @@ impl Storage {
 
         let mut query = self.db.prepare(
             "SELECT id, name, host, port, username, domain, grp, tags, favourite, width, height,
-             fullscreen, require_nla, share_drives, share_clipboard, kind, key_file,
+             fullscreen, require_nla, share_drives, share_clipboard, kind, key_file, serial,
              (SELECT max(used_at) FROM usage WHERE connection_id = id) FROM connection",
         )?;
         let mut all = query
@@ -208,10 +216,15 @@ impl Storage {
                     share_clipboard: r.get(14)?,
                     kind: match r.get_ref(15)?.as_str()? {
                         "ssh" => Kind::Ssh,
+                        "serial" => Kind::Serial,
+                        "telnet" => Kind::Telnet,
+                        "rlogin" => Kind::Rlogin,
+                        "raw" => Kind::Raw,
                         _ => Kind::Rdp,
                     },
                     key_file: r.get(16)?,
-                    last_used: r.get(17)?,
+                    serial: parse_serial(r.get_ref(17)?.as_str()?),
+                    last_used: r.get(18)?,
                 })
             })?
             .collect::<Result<Vec<_>, _>>()?;
@@ -223,6 +236,28 @@ impl Storage {
         });
         Ok(all)
     }
+}
+
+fn serial_text(s: Serial) -> String {
+    let (data, parity, stop) = (s.data_bits, s.parity, s.stop_bits);
+    format!("{} {data} {parity} {stop} {}", s.speed, s.flow)
+}
+
+/// Empty for connections from before NexDesk had serial ports.
+fn parse_serial(text: &str) -> Serial {
+    let parse = || {
+        let mut parts = text.split(' ');
+        let speed = parts.next()?.parse().ok()?;
+        let mut next = || parts.next()?.parse().ok();
+        Some(Serial {
+            speed,
+            data_bits: next()?,
+            parity: next()?,
+            stop_bits: next()?,
+            flow: next()?,
+        })
+    };
+    parse().unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -267,14 +302,33 @@ mod tests {
             share_drives: true,
             share_clipboard: false,
             key_file: "~/.ssh/id".into(),
+            serial: Serial {
+                speed: 115_200,
+                data_bits: 7,
+                parity: 2,
+                stop_bits: 1,
+                flow: 3,
+            },
             last_used: None,
         };
         c.id = Some(s.save(c.clone()).unwrap());
         assert_eq!(s.ranked(NOW).unwrap(), [c.clone()]);
         c.host = "10.0.0.6".into();
         c.resolution = None;
-        s.save(c.clone()).unwrap();
-        assert_eq!(s.ranked(NOW).unwrap(), [c]);
+        for kind in [
+            Kind::Rdp,
+            Kind::Telnet,
+            Kind::Rlogin,
+            Kind::Raw,
+            Kind::Serial,
+        ] {
+            c.kind = kind;
+            if kind == Kind::Serial {
+                (c.host, c.port) = ("COM3".into(), 0);
+            }
+            s.save(c.clone()).unwrap();
+            assert_eq!(s.ranked(NOW).unwrap(), [c.clone()]);
+        }
     }
 
     #[test]
@@ -347,6 +401,7 @@ mod tests {
             (Some(7), "old", Some(1_799_999_999))
         );
         assert!(old.kind == Kind::Rdp && old.key_file.is_empty());
+        assert_eq!(old.serial, Serial::default());
         assert!(old.require_nla && !old.fullscreen && !old.share_drives && old.share_clipboard);
     }
 

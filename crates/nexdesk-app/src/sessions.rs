@@ -4,13 +4,13 @@ use crate::ui::{App, MainWindow, Popup, Session, Status, View};
 use crate::worker::{Command, Reply};
 use crate::{
     STATE, address, check_servers, handle, host, overlays, send, set_rows, shortcuts, show_list,
-    worker,
+    shown_kind, ui, worker,
 };
 use nexdesk_core::{Connection, Kind};
 use nexdesk_credentials::{Credential, CredentialError, CredentialStore, WindowsStore, prompt};
 use nexdesk_rdp::{
-    Ask, Bounds, Event, Failure, MstscaxEngine, Question, RdpEngine, RdpSession, SshTarget, Target,
-    open_ssh,
+    Ask, Bounds, Event, Failure, Line, MstscaxEngine, PortProblem, Question, RdpEngine, RdpSession,
+    SshTarget, Target, open_line, open_ssh,
 };
 use slint::{CloseRequestResponse, ComponentHandle, Timer, VecModel};
 use std::rc::Rc;
@@ -216,10 +216,11 @@ fn connect(window: &MainWindow, id: i64) {
     let parent = host::handle();
     let weak = window.as_weak();
     std::thread::spawn(move || {
-        let login = if connection.key_file.is_empty() {
+        let login = if connection.kind.has_login() && connection.key_file.is_empty() {
             sign_in(id, &connection, parent, &message, retry)
         } else {
-            // Only an encrypted key has a password, and ssh.exe asks for it then.
+            // Only an encrypted key has a password, and ssh.exe asks for it then. The types without
+            // a login need nothing.
             let key = Credential {
                 username: connection.username.clone(),
                 password: Zeroizing::default(),
@@ -307,6 +308,7 @@ fn start(
         Ok(file) => file,
         Err(e) => return handle(window, Reply::Failed(e.into())),
     };
+    let ended = window.global::<App>().invoke_ended_text().to_string();
     let ask = ask(window, id, generation, &connection, &login.username);
     STATE.with_borrow_mut(|state| {
         let Some(tab) = state.sessions.tab(id, generation) else {
@@ -325,6 +327,10 @@ fn start(
                 Event::Closed(failure) => closed(&window, id, generation, failure),
             });
         });
+        if let Some(line) = line(&connection) {
+            tab.session = Some(open_line(host::handle(), bounds, line, ended, on_event));
+            return;
+        }
         if connection.kind == Kind::Ssh {
             let target = SshTarget {
                 host: connection.host,
@@ -349,6 +355,29 @@ fn start(
         };
         tab.session = Some(MstscaxEngine.open(host::handle(), bounds, target, on_event));
     });
+}
+
+/// What NexDesk connects to itself. `None` for the other types.
+fn line(c: &Connection) -> Option<Line> {
+    let (host, port) = (c.host.clone(), c.port);
+    match c.kind {
+        Kind::Rdp | Kind::Ssh => None,
+        Kind::Telnet => Some(Line::Telnet { host, port }),
+        Kind::Rlogin => Some(Line::Rlogin {
+            host,
+            port,
+            username: c.username.clone(),
+        }),
+        Kind::Raw => Some(Line::Raw { host, port }),
+        Kind::Serial => Some(Line::Serial {
+            port: host,
+            speed: c.serial.speed,
+            data_bits: c.serial.data_bits,
+            parity: c.serial.parity,
+            stop_bits: c.serial.stop_bits,
+            flow: c.serial.flow,
+        }),
+    }
 }
 
 /// Answers what ssh.exe asks during a connection. Runs on the connection's own thread.
@@ -537,8 +566,13 @@ fn disconnect(tab: Entry, closing: &mut Vec<Entry>) {
 }
 
 fn user_and_host(c: &Connection) -> String {
-    if c.kind == Kind::Ssh && !c.username.is_empty() {
+    if matches!(c.kind, Kind::Ssh | Kind::Rlogin) && !c.username.is_empty() {
         format!("{}@{}", c.username, address(c))
+    } else if c.kind == Kind::Serial {
+        let s = c.serial;
+        let parity = ["N", "O", "E"][usize::from(s.parity.min(2))];
+        let stop_bits = ["1", "1.5", "2"][usize::from(s.stop_bits.min(2))];
+        format!("{} · {}{parity}{stop_bits}", address(c), s.data_bits)
     } else {
         address(c)
     }
@@ -557,7 +591,7 @@ pub fn refresh_tabs(window: &MainWindow) -> Option<i64> {
                 id: tab.id as i32,
                 name: find(tab.id).map_or("", |c| &c.name).into(),
                 host: find(tab.id).map(user_and_host).unwrap_or_default().into(),
-                ssh: find(tab.id).is_some_and(|c| c.kind == Kind::Ssh),
+                kind: find(tab.id).map_or(ui::Kind::Rdp, |c| shown_kind(c.kind)),
                 with_key: find(tab.id).is_some_and(|c| !c.key_file.is_empty()),
                 no_ssh: tab.failure.as_ref().is_some_and(|f| f.no_ssh),
                 status: tab.status,
@@ -567,6 +601,13 @@ pub fn refresh_tabs(window: &MainWindow) -> Option<i64> {
                 silent_port: match find(tab.id) {
                     Some(c) if tab.failure.as_ref().is_some_and(|f| f.unreachable) => c.port.into(),
                     _ => 0,
+                },
+                port_problem: match tab.failure.as_ref().and_then(|f| f.port) {
+                    None => ui::PortProblem::None,
+                    Some(PortProblem::Missing) => ui::PortProblem::Missing,
+                    Some(PortProblem::InUse) => ui::PortProblem::InUse,
+                    Some(PortProblem::Silent) => ui::PortProblem::Silent,
+                    Some(PortProblem::Settings) => ui::PortProblem::Settings,
                 },
                 error: tab.failure.as_ref().map_or("", |f| &f.text).into(),
             })

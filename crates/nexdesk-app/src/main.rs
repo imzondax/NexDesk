@@ -11,7 +11,7 @@ mod update;
 mod when;
 mod worker;
 
-use nexdesk_core::{Connection, InvalidConnection, Kind, parse_tags};
+use nexdesk_core::{Connection, InvalidConnection, Kind, Serial, parse_tags};
 use nexdesk_credentials::Credential;
 use sessions::Sessions;
 use shortcuts::Shortcut;
@@ -109,11 +109,27 @@ fn set_rows<T: Clone + 'static>(model: &VecModel<T>, rows: Vec<T>) {
 }
 
 fn address(c: &Connection) -> String {
-    if c.port == c.kind.default_port() {
-        c.host.clone()
-    } else {
-        format!("{}:{}", c.host, c.port)
+    match c.kind {
+        Kind::Serial => format!("{} · {}", c.host, c.serial.speed),
+        // Raw has no usual port, so it always says which one.
+        kind if c.port == kind.default_port() && kind != Kind::Raw => c.host.clone(),
+        _ => format!("{}:{}", c.host, c.port),
     }
+}
+
+/// The types, in the core and in the window.
+const KINDS: [(Kind, ui::Kind); 6] = [
+    (Kind::Rdp, ui::Kind::Rdp),
+    (Kind::Ssh, ui::Kind::Ssh),
+    (Kind::Serial, ui::Kind::Serial),
+    (Kind::Telnet, ui::Kind::Telnet),
+    (Kind::Rlogin, ui::Kind::Rlogin),
+    (Kind::Raw, ui::Kind::Raw),
+];
+
+fn shown_kind(kind: Kind) -> ui::Kind {
+    let found = KINDS.iter().find(|k| k.0 == kind);
+    found.map_or(ui::Kind::Rdp, |k| k.1)
 }
 
 fn full_username(c: &Connection) -> String {
@@ -126,13 +142,27 @@ fn full_username(c: &Connection) -> String {
 
 fn to_form(c: &Connection) -> Form {
     let (width, height) = c.resolution.unwrap_or((1920, 1080));
+    let (host, com) = if c.kind == Kind::Serial {
+        ("", c.host.as_str())
+    } else {
+        (c.host.as_str(), "")
+    };
     Form {
-        ssh: c.kind == Kind::Ssh,
+        kind: shown_kind(c.kind),
+        com: com.into(),
+        speed: slint::format!("{}", c.serial.speed),
+        data_bits: (8 - c.serial.data_bits).into(),
+        parity: c.serial.parity.into(),
+        stop_bits: c.serial.stop_bits.into(),
+        flow: c.serial.flow.into(),
         with_key: !c.key_file.is_empty(),
         key_file: c.key_file.as_str().into(),
         name: c.name.as_str().into(),
-        host: c.host.as_str().into(),
-        port: slint::format!("{}", c.port),
+        host: host.into(),
+        port: match c.kind {
+            Kind::Serial => SharedString::default(),
+            _ => slint::format!("{}", c.port),
+        },
         username: c.username.as_str().into(),
         domain: c.domain.as_str().into(),
         group: c.group.as_str().into(),
@@ -161,27 +191,47 @@ fn from_form(form: &Form, id: Option<i64>) -> Result<Connection, InvalidConnecti
         true => text.to_string(),
         false => String::new(),
     };
-    if form.ssh && form.with_key && form.key_file.trim().is_empty() {
+    let kind = KINDS.iter().find(|k| k.1 == form.kind);
+    let kind = kind.map_or(Kind::Rdp, |k| k.0);
+    let (rdp, ssh, serial) = (kind == Kind::Rdp, kind == Kind::Ssh, kind == Kind::Serial);
+    if ssh && form.with_key && form.key_file.trim().is_empty() {
         return Err(InvalidConnection::KeyFile);
     }
     Connection {
         id,
-        kind: if form.ssh { Kind::Ssh } else { Kind::Rdp },
-        key_file: shown(&form.key_file, form.ssh && form.with_key),
+        kind,
+        key_file: shown(&form.key_file, ssh && form.with_key),
+        serial: if serial {
+            Serial {
+                speed: form.speed.parse().unwrap_or_default(),
+                data_bits: 8 - form.data_bits as u8,
+                parity: form.parity as u8,
+                stop_bits: form.stop_bits as u8,
+                flow: form.flow as u8,
+            }
+        } else {
+            Serial::default()
+        },
         name: form.name.to_string(),
-        host: form.host.to_string(),
-        port: form
-            .port
-            .trim()
-            .parse()
-            .map_err(|_| InvalidConnection::Port)?,
-        username: form.username.to_string(),
-        domain: shown(&form.domain, !form.ssh),
+        host: if serial {
+            // Without the name of the device.
+            form.com.split(' ').next().unwrap_or_default().to_owned()
+        } else {
+            form.host.to_string()
+        },
+        port: if serial {
+            0
+        } else {
+            let port = form.port.trim().parse();
+            port.map_err(|_| InvalidConnection::Port)?
+        },
+        username: shown(&form.username, kind.has_login() || kind == Kind::Rlogin),
+        domain: shown(&form.domain, rdp),
         group: form.group.to_string(),
         tags: parse_tags(&form.tags),
         favourite: form.favourite,
-        resolution: (form.display == 2 && !form.ssh).then(fixed).flatten(),
-        fullscreen: form.display == 1 && !form.ssh,
+        resolution: (form.display == 2 && rdp).then(fixed).flatten(),
+        fullscreen: form.display == 1 && rdp,
         require_nla: form.require_nla,
         share_drives: form.share_drives,
         share_clipboard: form.share_clipboard,
@@ -218,8 +268,10 @@ fn matches(c: &Connection, filter: &str, query: &str, now: i64) -> bool {
 /// The connections whose servers are checked: the most used, which come first, and all favourites.
 fn checked(connections: &[Connection]) -> impl Iterator<Item = &Connection> {
     let all = connections.iter().enumerate();
+    // A raw port may belong to a printer, or to equipment that only takes one connection.
     all.filter(|(i, c)| *i < MOST_USED || c.favourite)
         .map(|(_, c)| c)
+        .filter(|c| !matches!(c.kind, Kind::Serial | Kind::Raw))
 }
 
 fn reach_of(state: &State, c: &Connection) -> Reach {
@@ -351,7 +403,7 @@ fn show_list(window: &MainWindow) {
             name: c.name.as_str().into(),
             host: address(c).into(),
             username: full_username(c).into(),
-            ssh: c.kind == Kind::Ssh,
+            kind: shown_kind(c.kind),
             favourite: c.favourite,
             password_saved: c.id.is_some_and(|id| state.logins.contains(&id)),
             used: used(c),
@@ -408,6 +460,33 @@ fn edit(window: &MainWindow, id: Option<i64>) {
     });
     app.set_problem(Problem::None);
     app.set_popup(Popup::Editor);
+    if app.get_form().kind == ui::Kind::Serial {
+        find_ports();
+    }
+}
+
+/// Fills the editor's list of serial ports, off the UI thread.
+fn find_ports() {
+    std::thread::spawn(|| {
+        let ports = nexdesk_rdp::serial_ports();
+        // Fails only while the app is closing.
+        let _ = slint::invoke_from_event_loop(move || {
+            with_window(|w| {
+                let app = w.global::<App>();
+                let label = |(name, device): &(String, String)| match device.as_str() {
+                    "" => name.clone(),
+                    _ => format!("{name} – {device}"),
+                };
+                let mut form = app.get_form();
+                let chosen = form.com.split(' ').next().unwrap_or_default();
+                if let Some(port) = ports.iter().find(|p| p.0 == chosen) {
+                    form.com = label(port).into();
+                    app.set_form(form);
+                }
+                app.set_ports(strings(&ports.iter().map(label).collect::<Vec<_>>()));
+            });
+        });
+    });
 }
 
 fn save(window: &MainWindow) {
@@ -417,7 +496,10 @@ fn save(window: &MainWindow) {
         return; // A second click would save a new connection twice.
     }
     let (form, password) = (app.get_form(), app.get_password());
-    let typed = form.ssh && !form.with_key && !app.get_password_saved() && !password.is_empty();
+    let typed = form.kind == ui::Kind::Ssh
+        && !form.with_key
+        && !app.get_password_saved()
+        && !password.is_empty();
     let problem = match from_form(&form, id) {
         Ok(c) if typed && c.username.is_empty() => Problem::Username,
         Ok(connection) => {
@@ -470,7 +552,7 @@ fn handle(window: &MainWindow, reply: Reply) {
     if saving && let Some(id) = stored {
         app.set_popup(Popup::None);
         let form = app.get_form();
-        if form.remember && !form.ssh {
+        if form.remember && form.kind == ui::Kind::Rdp {
             sessions::save_login(window, id);
         }
     }
@@ -628,6 +710,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             send(Command::ForgetPassword(id));
         }
     });
+    app.on_find_ports(find_ports);
     app.on_browse_key(|| {
         let owner = host::handle();
         std::thread::spawn(move || {
@@ -712,6 +795,7 @@ mod tests {
             id: Some(7),
             kind: Kind::Rdp,
             key_file: String::new(),
+            serial: Serial::default(),
             name: "Test".into(),
             host: "srv".into(),
             port: 3390,
@@ -747,6 +831,36 @@ mod tests {
             ..example()
         };
         assert_eq!(from_form(&to_form(&c), Some(7)), Ok(c));
+        let mut c = Connection {
+            kind: Kind::Telnet,
+            username: String::new(),
+            domain: String::new(),
+            resolution: None,
+            ..example()
+        };
+        for kind in [Kind::Telnet, Kind::Raw] {
+            c.kind = kind;
+            assert_eq!(from_form(&to_form(&c), Some(7)), Ok(c.clone()));
+        }
+        let rlogin = Connection {
+            kind: Kind::Rlogin,
+            username: "ola".into(),
+            ..c.clone()
+        };
+        assert_eq!(from_form(&to_form(&rlogin), Some(7)), Ok(rlogin));
+        c.kind = Kind::Serial;
+        (c.host, c.port) = ("COM12".into(), 0);
+        c.serial = Serial {
+            speed: 115_200,
+            data_bits: 7,
+            parity: 2,
+            stop_bits: 1,
+            flow: 3,
+        };
+        assert_eq!(from_form(&to_form(&c), Some(7)), Ok(c.clone()));
+        let mut form = to_form(&c);
+        form.com = "COM12 – USB Serial Port".into();
+        assert_eq!(from_form(&form, Some(7)), Ok(c));
     }
 
     #[test]

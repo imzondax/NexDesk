@@ -26,6 +26,8 @@ remote desktop control that is built into Windows, and adds tabs, saved connecti
 - **Every session in its own tab.** Sessions in the background stay connected, so switching does not reconnect.
 - **SSH terminals.** Linux servers and network equipment open in tabs next to remote desktops, with a password or a key
   file. NexDesk uses the OpenSSH client that comes with Windows.
+- **Serial, Telnet, Rlogin and Raw.** Connect to the console port of a switch or router with a cable, or to older equipment over
+  the network. NexDesk lists the serial ports of your computer.
 - **Quick switch.** Press Ctrl+Shift+Space and type a few letters of a name or host.
 - **Organised connections.** Favourites, groups, tags, search, and the ones you use most at the top.
 - **Remembered logins, if you want.** Passwords go in Windows Credential Manager, never in NexDesk's own files.
@@ -65,6 +67,8 @@ Windows' OpenSSH client, version 8.4 or newer. Run `ssh -V` to see which one you
 - Network Level Authentication is required by default, and Windows warns about certificates it cannot verify.
 - The first time you connect to an SSH server, NexDesk shows its fingerprint and asks if you trust it. If the key changes
   later, NexDesk stops and shows both keys. Your SSH password is only sent after that check.
+- Telnet, Rlogin and Raw are not encrypted. Others on the network can read everything you type, also passwords. NexDesk says so
+  when you add such a connection and while it is open.
 - For SSH key files, NexDesk only saves where the file is, never what is in it.
 - The clipboard is shared unless you turn it off for a connection. Every connected remote desktop can then read what you copy,
   also passwords.
@@ -96,7 +100,7 @@ installer\build.ps1         # target\installer\NexDesk-<version>-setup.exe
 | --- | --- |
 | `crates/nexdesk-core` | Connections, ranking, search and storage |
 | `crates/nexdesk-credentials` | Windows Credential Manager and the sign-in dialog |
-| `crates/nexdesk-rdp` | Remote desktop sessions, using the Windows RDP control, and SSH terminals, using Windows' `ssh.exe` |
+| `crates/nexdesk-rdp` | Remote desktop sessions, using the Windows RDP control, and terminals: SSH through Windows' `ssh.exe`, serial, Telnet, Rlogin and Raw |
 | `crates/nexdesk-app` | The app and its Slint user interface |
 
 ## Credits

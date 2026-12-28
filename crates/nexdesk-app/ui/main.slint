@@ -2,7 +2,7 @@
 import { Palette } from "std-widgets.slint";
 import { Tokens, Icons } from "tokens.slint";
 import { Button, Dot, Heading, Icon, Label, Logo, Look, NavItem, Note, Press, Status } from "controls.slint";
-import { App, Popup, View } from "app.slint";
+import { App, Kind, Popup, PortProblem, View } from "app.slint";
 import { Home } from "home.slint";
 import { Settings } from "settings.slint";
 import { About, ChangedKey, Editor, ForgetAll, Licences, NewServer, UpdateDialog } from "dialogs.slint";
@@ -11,7 +11,7 @@ export { QuickSwitch, FullBar } from "overlays.slint";
 
 component SessionTab inherits Press {
     in property <string> name;
-    in property <bool> ssh;
+    in property <Kind> kind;
     in property <Status> status;
     in property <bool> current;
     callback close();
@@ -31,7 +31,7 @@ component SessionTab inherits Press {
         padding-right: 4px;
         spacing: 8px;
         VerticalLayout { alignment: center; Dot { status: root.status; } }
-        VerticalLayout { alignment: center; Icon { d: root.ssh ? Icons.terminal : Icons.desktop; size: 14px; ink: Tokens.text-2; } }
+        VerticalLayout { alignment: center; Icon { d: App.icon(root.kind); size: 14px; ink: Tokens.text-2; } }
         Label {
             text: root.name;
             horizontal-stretch: 1;
@@ -158,7 +158,7 @@ export component MainWindow inherits Window {
                         x: i * strip.tab;
                         width: strip.tab - 4px;
                         name: item.name;
-                        ssh: item.ssh;
+                        kind: item.kind;
                         status: item.status;
                         current: App.view == View.session && i == App.tab-index;
                         clicked => { App.go(item.id); }
@@ -285,10 +285,10 @@ export component MainWindow inherits Window {
                             spacing: 6px;
                             property <color> ink: App.current.verified ? Tokens.text-2 : Tokens.warn;
                             VerticalLayout { alignment: center; Icon { d: App.current.verified ? Icons.shield-ok : Icons.shield; ink: security.ink; } }
-                            Label { text: App.current.ssh ? @tr("Known server") : App.current.verified ? @tr("Certificate verified") : @tr("Certificate not verified"); font-size: 13px; color: security.ink; }
+                            Label { text: App.current.kind == Kind.ssh ? @tr("Known server") : App.current.kind == Kind.serial ? @tr("Local cable") : App.current.kind != Kind.rdp ? @tr("Not encrypted") : App.current.verified ? @tr("Certificate verified") : @tr("Certificate not verified"); font-size: 13px; color: security.ink; }
                         }
                         Rectangle { horizontal-stretch: 1; }
-                        if root.live && !App.current.ssh: VerticalLayout {
+                        if root.live && App.current.kind == Kind.rdp: VerticalLayout {
                             alignment: center;
                             Button { text: root.roomy ? "Ctrl+Alt+Del" : ""; label: "Ctrl+Alt+Del"; icon: Icons.keyboard; look: Look.ghost; clicked => { App.ctrl-alt-del(); } }
                         }
@@ -323,6 +323,11 @@ export component MainWindow inherits Window {
                                 Note {
                                     font-size: 15px;
                                     text: App.current.status == Status.retry ? @tr("The network connection dropped. NexDesk is trying again, and the session will continue where you left it.")
+                                        : App.current.status != Status.bad && App.current.kind != Kind.rdp && App.current.kind != Kind.ssh ? @tr("Opening the connection.")
+                                        : App.current.port-problem == PortProblem.missing ? @tr("This computer does not have that port now. Check that the cable is plugged in. Your other sessions are not affected.")
+                                        : App.current.port-problem == PortProblem.in-use ? @tr("Another program is using the port. Close that program and try again. Your other sessions are not affected.")
+                                        : App.current.port-problem == PortProblem.silent ? @tr("The device did not answer. Check that it is on and close enough. Your other sessions are not affected.")
+                                        : App.current.port-problem == PortProblem.settings ? @tr("The port does not work with these settings. Edit the connection and choose other ones. Your other sessions are not affected.")
                                         : App.current.status != Status.bad ? @tr("Checking the server and signing in.")
                                         : App.current.no-ssh ? @tr("Windows’ OpenSSH client is missing or too old. NexDesk needs version 8.4 or newer. Add it in Windows Settings, under Optional features.")
                                         : App.current.bad-login && App.current.with-key ? @tr("The server did not accept the key or the user name, or the key’s password was wrong. Your other sessions are not affected.")

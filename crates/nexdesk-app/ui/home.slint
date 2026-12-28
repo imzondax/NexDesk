@@ -26,7 +26,7 @@ component Card inherits Press {
         }
         HorizontalLayout {
             spacing: 8px;
-            VerticalLayout { alignment: center; Icon { d: root.item.ssh ? Icons.terminal : Icons.desktop; size: 14px; ink: Tokens.text-2; } }
+            VerticalLayout { alignment: center; Icon { d: App.icon(root.item.kind); size: 14px; ink: Tokens.text-2; } }
             Label { text: root.item.host; font-family: Tokens.mono; font-size: 12.5px; color: Tokens.text-2; min-width: 0px; }
         }
         HorizontalLayout {
@@ -104,8 +104,8 @@ component Row inherits Rectangle {
             if root.columns.all: HorizontalLayout {
                 width: root.columns.type - 12px;
                 spacing: 8px;
-                VerticalLayout { alignment: center; Icon { d: root.item.ssh ? Icons.terminal : Icons.desktop; ink: Tokens.text-2; } }
-                Label { text: root.item.ssh ? "SSH" : @tr("Remote desktop"); min-width: 0px; horizontal-stretch: 1; }
+                VerticalLayout { alignment: center; Icon { d: App.icon(root.item.kind); ink: Tokens.text-2; } }
+                Label { text: App.kind-name(root.item.kind); min-width: 0px; horizontal-stretch: 1; }
             }
             Label { text: root.item.host; width: root.columns.host - 12px; font-family: Tokens.mono; font-size: 12.5px; }
             if root.columns.show-user: HorizontalLayout {

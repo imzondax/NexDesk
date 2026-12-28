@@ -1,9 +1,9 @@
 // NexDesk, KG Tech
-//! A program in a terminal window, drawn with GDI: one thread per terminal, like the RDP control.
-//! `alacritty_terminal` keeps the screen and talks to the program through Windows' pseudoconsole.
+//! A terminal window, drawn with GDI: one thread per terminal, like the RDP control.
+//! `alacritty_terminal` keeps the screen and talks to a program through Windows' pseudoconsole.
 use crate::mstscax::{Shared, WM_FOCUS_SESSION, WM_SYNC, lock, post};
 use alacritty_terminal::event::{Event as TermEvent, EventListener, WindowSize};
-use alacritty_terminal::event_loop::{EventLoop, EventLoopSender, Msg};
+use alacritty_terminal::event_loop::{EventLoop, Msg};
 use alacritty_terminal::grid::{Dimensions, Scroll};
 use alacritty_terminal::index::{Column, Line, Point, Side};
 use alacritty_terminal::selection::{Selection, SelectionType};
@@ -13,12 +13,13 @@ use alacritty_terminal::term::color::Colors;
 use alacritty_terminal::term::test::TermSize;
 use alacritty_terminal::term::{Config, Osc52, Term, TermMode};
 use alacritty_terminal::tty;
-use alacritty_terminal::vte::ansi::{Color, CursorShape, NamedColor};
+use alacritty_terminal::vte::ansi::{Color, CursorShape, NamedColor, Processor, Timeout};
 use std::cell::RefCell;
 use std::ffi::c_void;
 use std::io;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, OnceLock};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
@@ -33,7 +34,7 @@ use windows::core::{Owned, PCWSTR, w};
 
 /// The screen changed.
 const WM_CHANGED: u32 = WM_APP + 20;
-/// The program ended, with its exit code in WPARAM.
+/// The program or the connection ended, with its exit code in WPARAM.
 const WM_EXITED: u32 = WM_APP + 21;
 
 const TIMER_DRAW: usize = 1;
@@ -53,11 +54,55 @@ const PALETTE: [u32; 16] = [
     0x8fa0a7, 0xffc4be, 0xa6e8b2, 0xffd7a6, 0xb0d0ff, 0xe8c9ff, 0x93e2e6, 0xffffff,
 ];
 
+/// Takes what the user types, and also the new size and the end. Must not block.
+pub type Input = Arc<dyn Fn(Msg) + Send + Sync>;
+
+/// What a terminal shows.
+pub enum Source<'a> {
+    Program(&'a tty::Options),
+    /// A connection of our own. The thread that `start` returns must end after `Msg::Shutdown`.
+    Line {
+        input: Input,
+        start: Box<dyn FnOnce(Screen, WindowSize) -> JoinHandle<()>>,
+    },
+}
+
+/// Where a connection of our own puts the text that arrives.
+pub struct Screen {
+    term: Arc<FairMutex<Term<Listener>>>,
+    listener: Listener,
+    parser: Processor<AtOnce>,
+}
+
+impl Screen {
+    pub fn show(&mut self, text: &[u8]) {
+        self.parser.advance(&mut *self.term.lock(), text);
+        self.listener.send_event(TermEvent::Wakeup);
+    }
+
+    /// Closes the terminal. `code` is what `run` returns.
+    pub fn end(&self, code: i32) {
+        post(self.listener.window, WM_EXITED, code as usize);
+    }
+}
+
+/// Never holds text back, because nobody would show it if the rest does not come.
+#[derive(Default)]
+struct AtOnce;
+
+impl Timeout for AtOnce {
+    fn set_timeout(&mut self, _: Duration) {}
+    fn clear_timeout(&mut self) {}
+    fn pending_timeout(&self) -> bool {
+        false
+    }
+}
+
 /// Receives what happens on the terminal's own thread.
 #[derive(Clone)]
 struct Listener {
     window: isize,
-    program: Arc<OnceLock<EventLoopSender>>,
+    input: Arc<OnceLock<Input>>,
     /// A `WM_CHANGED` is on its way.
     changed: Arc<AtomicBool>,
 }
@@ -69,8 +114,8 @@ impl EventListener for Listener {
                 post(self.window, WM_CHANGED, 0);
             }
             TermEvent::PtyWrite(text) => {
-                if let Some(program) = self.program.get() {
-                    let _ = program.send(Msg::Input(text.into_bytes().into()));
+                if let Some(input) = self.input.get() {
+                    input(Msg::Input(text.into_bytes().into()));
                 }
             }
             TermEvent::ChildExit(status) => {
@@ -100,8 +145,9 @@ enum Drag {
 struct Terminal {
     term: Arc<FairMutex<Term<Listener>>>,
     listener: Listener,
-    program: EventLoopSender,
-    process: Owned<HANDLE>,
+    input: Input,
+    /// `None` for a connection of our own.
+    process: Option<Owned<HANDLE>>,
     shared: Shared,
     fonts: Fonts,
     size: (usize, usize),
@@ -126,16 +172,16 @@ fn with<T>(f: impl FnOnce(&mut Terminal) -> T) -> Option<T> {
     TERMINAL.with_borrow_mut(|t| t.as_mut().map(f))
 }
 
-/// Runs a program until it ends or the app closes the session, and returns its exit code, or
-/// `None` when the app closed it. `tick` runs every 50 ms until it returns false.
+/// Shows a program or connection until it ends or the app closes the session, and returns its exit
+/// code, or `None` when the app closed it. `tick` runs every 50 ms until it returns false.
 pub fn run(
     parent: isize,
     shared: &Shared,
-    options: &tty::Options,
+    source: Source,
     tick: Box<dyn FnMut() -> bool>,
 ) -> io::Result<Option<i32>> {
     let window = create(parent, shared)?;
-    let result = start(window, shared, options, tick);
+    let result = start(window, shared, source, tick);
     let reader = match result {
         Ok(reader) => reader,
         Err(e) => {
@@ -149,7 +195,7 @@ pub fn run(
     message_loop(window);
     lock(shared).window = 0;
     let exit = TERMINAL.take().and_then(|t| {
-        let _ = t.program.send(Msg::Shutdown);
+        (t.input)(Msg::Shutdown);
         t.exit
     });
     let _ = reader.join();
@@ -188,12 +234,12 @@ fn create(parent: isize, shared: &Shared) -> windows::core::Result<HWND> {
 fn start(
     window: HWND,
     shared: &Shared,
-    options: &tty::Options,
+    source: Source,
     tick: Box<dyn FnMut() -> bool>,
-) -> io::Result<std::thread::JoinHandle<()>> {
+) -> io::Result<JoinHandle<()>> {
     let listener = Listener {
         window: window.0 as isize,
-        program: Arc::default(),
+        input: Arc::default(),
         changed: Arc::default(),
     };
     let fonts = Fonts::new(window)?;
@@ -206,7 +252,47 @@ fn start(
     };
     let term = Term::new(config, &TermSize::new(size.0, size.1), listener.clone());
     let term = Arc::new(FairMutex::new(term));
-    let pty = tty::new(options, fonts.window_size(size), 0)?;
+    let (input, process, reader) = match source {
+        Source::Program(options) => program(options, &term, &listener, fonts.window_size(size))?,
+        Source::Line { input, start } => {
+            let _ = listener.input.set(input.clone());
+            let screen = Screen {
+                term: term.clone(),
+                listener: listener.clone(),
+                parser: Processor::new(),
+            };
+            (input, None, start(screen, fonts.window_size(size)))
+        }
+    };
+    TERMINAL.set(Some(Terminal {
+        term,
+        listener,
+        input,
+        process,
+        shared: shared.clone(),
+        fonts,
+        size,
+        drawn: Instant::now(),
+        drag: Drag::None,
+        double_click: None,
+        wheel: 0,
+        surrogate: None,
+        tick: Some(tick),
+        exit: None,
+    }));
+    // SAFETY: a timer on our own window.
+    unsafe { SetTimer(Some(window), TIMER_TICK, 50, None) };
+    Ok(reader)
+}
+
+/// Starts a program. Returns its input, its process and the thread that ends with it.
+fn program(
+    options: &tty::Options,
+    term: &Arc<FairMutex<Term<Listener>>>,
+    listener: &Listener,
+    size: WindowSize,
+) -> io::Result<(Input, Option<Owned<HANDLE>>, JoinHandle<()>)> {
+    let pty = tty::new(options, size, 0)?;
     let mut process = HANDLE::default();
     // SAFETY: the library keeps the original handle open while `pty` lives. This copy is our own.
     let process = unsafe {
@@ -223,28 +309,12 @@ fn start(
     };
     let reader = EventLoop::new(term.clone(), listener.clone(), pty, true, false)?;
     let program = reader.channel();
-    let _ = listener.program.set(program.clone());
+    let input: Input = Arc::new(move |message| _ = program.send(message));
+    let _ = listener.input.set(input.clone());
     let reader = reader.spawn();
-    TERMINAL.set(Some(Terminal {
-        term,
-        listener,
-        program,
-        process,
-        shared: shared.clone(),
-        fonts,
-        size,
-        drawn: Instant::now(),
-        drag: Drag::None,
-        double_click: None,
-        wheel: 0,
-        surrogate: None,
-        tick: Some(tick),
-        exit: None,
-    }));
-    // SAFETY: a timer on our own window.
-    unsafe { SetTimer(Some(window), TIMER_TICK, 50, None) };
     // Closing the pseudoconsole waits for the program, so that happens on its own thread too.
-    Ok(std::thread::spawn(move || drop(reader.join())))
+    let ended = std::thread::spawn(move || drop(reader.join()));
+    Ok((input, Some(process), ended))
 }
 
 fn message_loop(window: HWND) {
@@ -355,9 +425,15 @@ impl Fonts {
     }
 }
 
-/// What a key sends when it does not type a character. ssh.exe gets it through the pseudoconsole,
-/// which turns it into the form the server's program asked for.
-fn key_text(key: VIRTUAL_KEY, shift: bool, ctrl: bool, alt: bool) -> Option<String> {
+/// What a key sends when it does not type a character. `application`: the program on the server asked
+/// for the other form of the arrow keys.
+fn key_text(
+    key: VIRTUAL_KEY,
+    shift: bool,
+    ctrl: bool,
+    alt: bool,
+    application: bool,
+) -> Option<String> {
     let (number, letter) = match key {
         VK_UP => (1, 'A'),
         VK_DOWN => (1, 'B'),
@@ -390,7 +466,7 @@ fn key_text(key: VIRTUAL_KEY, shift: bool, ctrl: bool, alt: bool) -> Option<Stri
     };
     let modifiers = 1 + i32::from(shift) + 2 * i32::from(alt) + 4 * i32::from(ctrl);
     Some(match (number, modifiers) {
-        (1, 1) if matches!(letter, 'P'..='S') => format!("\x1bO{letter}"),
+        (1, 1) if application || matches!(letter, 'P'..='S') => format!("\x1bO{letter}"),
         (1, 1) => format!("\x1b[{letter}"),
         (_, 1) => format!("\x1b[{number}{letter}"),
         _ => format!("\x1b[{number};{modifiers}{letter}"),
@@ -413,7 +489,13 @@ fn key_down(window: HWND, key: VIRTUAL_KEY) -> bool {
         VK_INSERT if shift && !ctrl && !alt => paste(window),
         VK_PRIOR if shift && !ctrl && !alt => scroll(window, Scroll::PageUp),
         VK_NEXT if shift && !ctrl && !alt => scroll(window, Scroll::PageDown),
-        _ => match key_text(key, shift, ctrl, alt) {
+        _ => match key_text(
+            key,
+            shift,
+            ctrl,
+            alt,
+            with(|t| t.application()) == Some(true),
+        ) {
             Some(text) => write(window, text),
             None => return false,
         },
@@ -711,8 +793,13 @@ impl Terminal {
     /// Nothing typed later would arrive if an empty text went to the program.
     fn send(&self, text: String) {
         if !text.is_empty() {
-            let _ = self.program.send(Msg::Input(text.into_bytes().into()));
+            (self.input)(Msg::Input(text.into_bytes().into()));
         }
+    }
+
+    /// ssh.exe gets the usual form, because the pseudoconsole changes it for the server.
+    fn application(&self) -> bool {
+        self.process.is_none() && self.term.lock().mode().contains(TermMode::APP_CURSOR)
     }
 
     fn draw(&mut self, dc: HDC, focused: bool, width: i32, height: i32) {
@@ -911,12 +998,14 @@ impl Terminal {
         self.wheel += 3 * delta;
         let lines = self.wheel / WHEEL_DELTA as i32;
         self.wheel %= WHEEL_DELTA as i32;
+        let application = self.application();
         let mut term = self.term.lock();
         if term
             .mode()
             .contains(TermMode::ALT_SCREEN | TermMode::ALTERNATE_SCROLL)
         {
-            let key = if lines > 0 { "\x1b[A" } else { "\x1b[B" };
+            let key = if lines > 0 { VK_UP } else { VK_DOWN };
+            let key = key_text(key, false, false, false, application).unwrap_or_default();
             let keys = key.repeat(lines.unsigned_abs() as usize);
             self.send(keys);
         } else {
@@ -928,7 +1017,7 @@ impl Terminal {
         let size = self.fonts.grid(width, height);
         if std::mem::replace(&mut self.size, size) != size {
             self.term.lock().resize(TermSize::new(size.0, size.1));
-            let _ = self.program.send(Msg::Resize(self.fonts.window_size(size)));
+            (self.input)(Msg::Resize(self.fonts.window_size(size)));
         }
     }
 }
@@ -944,7 +1033,7 @@ fn sync(window: HWND) {
     if close {
         // SAFETY: our own copy of the handle, and our own window.
         unsafe {
-            with(|t| TerminateProcess(*t.process, 1));
+            with(|t| t.process.as_ref().map(|p| TerminateProcess(**p, 1)));
             let _ = DestroyWindow(window);
         }
         return;
@@ -1094,7 +1183,6 @@ extern "system" fn wndproc(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> 
 mod tests {
     use super::*;
     use alacritty_terminal::event::VoidListener;
-    use alacritty_terminal::vte::ansi::Processor;
 
     fn screen(text: &str) -> Vec<(i32, i32, i32, String, Style)> {
         let mut term = Term::new(Config::default(), &TermSize::new(10, 2), VoidListener);
@@ -1158,7 +1246,7 @@ mod tests {
 
     #[test]
     fn keys_send_what_xterm_sends() {
-        let key = |k, shift, ctrl, alt| key_text(k, shift, ctrl, alt);
+        let key = |k, shift, ctrl, alt| key_text(k, shift, ctrl, alt, false);
         assert_eq!(key(VK_UP, false, false, false).unwrap(), "\x1b[A");
         assert_eq!(key(VK_LEFT, false, true, false).unwrap(), "\x1b[1;5D");
         assert_eq!(key(VK_DELETE, true, false, false).unwrap(), "\x1b[3;2~");
@@ -1166,6 +1254,8 @@ mod tests {
         assert_eq!(key(VK_F5, false, false, true).unwrap(), "\x1b[15;3~");
         assert_eq!(key(VK_A, false, true, false), None);
         assert_eq!(key(VK_TAB, false, false, false), None);
+        let vim = key_text(VK_UP, false, false, false, true);
+        assert_eq!(vim.unwrap(), "\x1bOA");
     }
 
     #[test]

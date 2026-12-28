@@ -1,9 +1,11 @@
 // NexDesk, KG Tech
-//! RDP and SSH sessions as native child windows, behind an engine-neutral interface.
+//! RDP sessions and terminals as native child windows, behind an engine-neutral interface.
+mod line;
 mod mstscax;
 mod ssh;
 mod terminal;
 
+pub use line::{Line, open_line, serial_ports};
 pub use mstscax::MstscaxEngine;
 pub use ssh::{Ask, Question, SshTarget, askpass, open_ssh};
 use zeroize::Zeroizing;
@@ -35,6 +37,17 @@ pub struct Bounds {
     pub height: i32,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum PortProblem {
+    Missing,
+    /// Another program has it.
+    InUse,
+    /// A Bluetooth device that is off or too far away.
+    Silent,
+    /// It cannot run with these settings.
+    Settings,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Failure {
     /// The server rejected the user name or password.
@@ -47,6 +60,8 @@ pub struct Failure {
     pub unreachable: bool,
     /// Windows' SSH client is missing or too old.
     pub no_ssh: bool,
+    /// Why the serial port could not be opened.
+    pub port: Option<PortProblem>,
     pub text: String,
 }
 

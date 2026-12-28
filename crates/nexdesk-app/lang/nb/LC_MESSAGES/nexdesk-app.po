@@ -482,3 +482,72 @@ msgstr "Erstatt nøkkelen"
 
 msgid "Trust the new key"
 msgstr "Stol på den nye nøkkelen"
+
+msgid "Serial"
+msgstr "Seriell"
+
+msgid "Local cable"
+msgstr "Lokal kabel"
+
+msgid "Not encrypted"
+msgstr "Ikke kryptert"
+
+msgid "Opening the connection."
+msgstr "Åpner tilkoblingen."
+
+msgid "This computer does not have that port now. Check that the cable is plugged in. Your other sessions are not affected."
+msgstr "Maskinen har ikke den porten nå. Sjekk at kabelen er koblet til. De andre øktene dine er ikke berørt."
+
+msgid "Another program is using the port. Close that program and try again. Your other sessions are not affected."
+msgstr "Et annet program bruker porten. Lukk det programmet og prøv igjen. De andre øktene dine er ikke berørt."
+
+msgid "The port does not work with these settings. Edit the connection and choose other ones. Your other sessions are not affected."
+msgstr "Porten virker ikke med disse innstillingene. Rediger tilkoblingen og velg andre. De andre øktene dine er ikke berørt."
+
+msgid "The other side closed the connection."
+msgstr "Den andre siden lukket tilkoblingen."
+
+msgid "None found"
+msgstr "Ingen funnet"
+
+msgid "Choose a port"
+msgstr "Velg en port"
+
+msgid "Choose the port that the cable is in."
+msgstr "Velg porten som kabelen står i."
+
+msgid "Speed"
+msgstr "Hastighet"
+
+msgid "Data bits"
+msgstr "Databiter"
+
+msgid "Parity"
+msgstr "Paritet"
+
+msgid "None"
+msgstr "Ingen"
+
+msgid "Odd"
+msgstr "Odde"
+
+msgid "Even"
+msgstr "Like"
+
+msgid "Stop bits"
+msgstr "Stoppbiter"
+
+msgid "1.5"
+msgstr "1,5"
+
+msgid "Flow control"
+msgstr "Flytkontroll"
+
+msgid "The manual of the equipment usually has these values. 9600, 8, none, 1 is the most common."
+msgstr "Verdiene står vanligvis i håndboken til utstyret. 9600, 8, ingen, 1 er vanligst."
+
+msgid "{} is not encrypted. Others on the network can read everything you type, also passwords. Use SSH if the server supports it."
+msgstr "{} er ikke kryptert. Andre på nettverket kan lese alt du skriver, også passord. Bruk SSH hvis serveren støtter det."
+
+msgid "The device did not answer. Check that it is on and close enough. Your other sessions are not affected."
+msgstr "Enheten svarte ikke. Sjekk at den er på og nær nok. De andre øktene dine er ikke berørt."

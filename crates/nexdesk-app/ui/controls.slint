@@ -322,6 +322,125 @@ export component Field inherits VerticalLayout {
     if root.problem != "": Note { text: root.problem; color: Tokens.bad; }
 }
 
+// A field with a list to choose from.
+export component Select inherits VerticalLayout {
+    in property <string> label;
+    in property <string> placeholder;
+    in property <string> problem;
+    in property <[string]> choices;
+    in property <string> text;
+    property <bool> open;
+    callback opening();
+    callback picked(int);
+    function close() {
+        list.close();
+        box.focus();
+    }
+    forward-focus: box;
+    horizontal-stretch: 1;
+    spacing: 6px;
+    alignment: start;
+    Label { text: root.label; font-size: 13px; font-weight: 600; }
+    box := Press {
+        label: root.label;
+        accessible-role: combobox;
+        accessible-value: root.text;
+        accessible-expandable: true;
+        accessible-expanded: root.open;
+        accessible-action-expand => { self.clicked(); }
+        height: 36px;
+        min-width: 80px;
+        border-radius: Tokens.control;
+        border-width: 1px;
+        border-color: Tokens.line-strong;
+        background: self.hover ? Tokens.hover : Tokens.surface;
+        clicked => {
+            root.opening();
+            list.show();
+        }
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            spacing: 8px;
+            Label {
+                text: root.text == "" ? root.placeholder : root.text;
+                color: root.text == "" ? Tokens.text-2 : Tokens.text;
+                horizontal-stretch: 1;
+                min-width: 0px;
+            }
+            VerticalLayout { alignment: center; Icon { d: Icons.down; ink: Tokens.text-2; } }
+        }
+        list := PopupWindow {
+            // At most this many are on screen at once.
+            property <int> shown: min(8, root.choices.length);
+            y: box.height + 4px;
+            width: box.width;
+            height: max(1, self.shown) * 32px + 10px;
+            close-policy: close-on-click-outside;
+            forward-focus: keys;
+            Rectangle {
+                border-radius: Tokens.control;
+                border-width: 1px;
+                border-color: Tokens.line-strong;
+                background: Tokens.window;
+                if root.choices.length == 0: Label { x: 12px; text: @tr("None found"); color: Tokens.text-2; }
+                keys := FocusScope {
+                    // Starts at the current choice and follows the mouse and the arrow keys.
+                    property <int> marked: -1;
+                    focus-changed-event => { root.open = self.has-focus; }
+                    function move(to: int) {
+                        self.marked = max(0, min(root.choices.length - 1, to));
+                        rows.content-y = min(-(self.marked + 1) * 32px + rows.height, max(-self.marked * 32px, rows.content-y));
+                    }
+                    key-pressed(event) => {
+                        if (event.text == Key.DownArrow) { self.move(self.marked + 1); return accept; }
+                        if (event.text == Key.UpArrow) { self.move(self.marked - 1); return accept; }
+                        if (event.text == Key.Home) { self.move(0); return accept; }
+                        if (event.text == Key.End) { self.move(root.choices.length - 1); return accept; }
+                        if (event.text == Key.Return || event.text == Key.Space) {
+                            if (self.marked >= 0 && self.marked < root.choices.length) { root.picked(self.marked); }
+                            root.close();
+                            return accept;
+                        }
+                        if (event.text == Key.Escape || event.text == Key.Tab) { root.close(); }
+                        return accept;
+                    }
+                    rows := ScrollView {
+                        x: 1px;
+                        y: 5px;
+                        width: parent.width - 2px;
+                        height: parent.height - 10px;
+                        VerticalLayout {
+                            alignment: start;
+                            for choice[i] in root.choices: Rectangle {
+                                init => { if (choice == root.text) { keys.move(i); } }
+                                height: 32px;
+                                background: i == keys.marked ? Tokens.hover : transparent;
+                                accessible-role: list-item;
+                                accessible-label: choice;
+                                accessible-item-selected: choice == root.text;
+                                accessible-action-default => { root.picked(i); root.close(); }
+                                touch := TouchArea {
+                                    changed has-hover => { if (self.has-hover) { keys.marked = i; } }
+                                    clicked => { root.picked(i); root.close(); }
+                                }
+                                Label {
+                                    x: 11px;
+                                    width: parent.width - 22px;
+                                    height: 100%;
+                                    text: choice;
+                                    font-weight: choice == root.text ? 600 : 400;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if root.problem != "": Note { text: root.problem; color: Tokens.bad; }
+}
+
 export component Switch inherits Press {
     in-out property <bool> checked;
     callback toggled();

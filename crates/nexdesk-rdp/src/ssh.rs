@@ -2,7 +2,8 @@
 //! SSH through Windows' own ssh.exe. Its questions come back to NexDesk through SSH_ASKPASS: ssh.exe
 //! starts nexdesk.exe with the question, and that copy passes it on through a named pipe.
 use crate::mstscax::{Session, Shared, WM_SYNC, lock, post};
-use crate::{Bounds, Event, Failure, RdpSession, terminal};
+use crate::terminal::{self, Source};
+use crate::{Bounds, Event, Failure, RdpSession};
 use alacritty_terminal::tty;
 use std::collections::hash_map::RandomState;
 use std::fs::{File, OpenOptions};
@@ -193,7 +194,7 @@ fn connect(
         }
         waiting
     };
-    let result = terminal::run(parent, shared, &options, Box::new(tick));
+    let result = terminal::run(parent, shared, Source::Program(&options), Box::new(tick));
     done.store(true, Relaxed);
     let _ = OpenOptions::new().read(true).write(true).open(pipe); // Wakes the helper, so it ends.
     result
@@ -345,6 +346,7 @@ fn failure(log: &str, with_key: bool) -> Failure {
         no_password,
         unreachable: !signed_in(log) && silent.iter().any(|s| last.ends_with(s)),
         no_ssh: false,
+        port: None,
         // What it says when the server gave up while the user was answering a question.
         text: match last {
             _ if last.ends_with("Unknown error") => String::new(),

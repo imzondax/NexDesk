@@ -1,14 +1,19 @@
 // NexDesk, KG Tech
 import { AboutSlint } from "std-widgets.slint";
 import { Tokens, Icons } from "tokens.slint";
-import { Button, Dialog, DialogFooter, Field, Heading, Icon, Label, Logo, Look, Note, Page, Segments, Switch } from "controls.slint";
-import { App, Popup, Problem, Update } from "app.slint";
+import { Button, Dialog, DialogFooter, Field, Heading, Icon, Label, Logo, Look, Note, Page, Segments, Select, Switch } from "controls.slint";
+import { App, Kind, Popup, Problem, Update } from "app.slint";
 
 export component Editor inherits Dialog {
     property <bool> confirm-delete;
+    // The first field has had the keyboard, and does not take it again when the type changes.
+    property <bool> started;
+    property <Kind> kind: App.form.kind;
+    property <bool> rdp: kind == Kind.rdp;
+    property <bool> ssh: kind == Kind.ssh;
+    property <[Kind]> kinds: [Kind.rdp, Kind.ssh, Kind.serial, Kind.telnet, Kind.rlogin, Kind.raw];
     dialog-width: 600px;
     dismissed => { App.popup = Popup.none; }
-    init => { host.focus(); }
     HorizontalLayout {
         padding: 14px;
         padding-left: 24px;
@@ -37,24 +42,26 @@ export component Editor inherits Dialog {
                 HorizontalLayout {
                     alignment: start;
                     Segments {
-                        labels: [@tr("Remote desktop"), "SSH"];
-                        current: App.form.ssh ? 1 : 0;
+                        labels: [App.kind-name(Kind.rdp), App.kind-name(Kind.ssh), App.kind-name(Kind.serial), App.kind-name(Kind.telnet), App.kind-name(Kind.rlogin), App.kind-name(Kind.raw)];
+                        current: root.rdp ? 0 : root.ssh ? 1 : root.kind == Kind.serial ? 2 : root.kind == Kind.telnet ? 3 : root.kind == Kind.rlogin ? 4 : 5;
                         picked(i) => {
-                            App.form.ssh = i == 1;
-                            // Only the port that belongs to the other type.
-                            if (App.form.port == (i == 1 ? "3389" : "22")) { App.form.port = i == 1 ? "22" : "3389"; }
+                            // Only the port that belongs to the type before.
+                            if (App.form.port == App.default-port(root.kind)) { App.form.port = App.default-port(root.kinds[i]); }
+                            App.form.kind = root.kinds[i];
+                            if (root.kinds[i] == Kind.serial) { App.find-ports(); }
                         }
                     }
                 }
             }
             HorizontalLayout {
                 spacing: 16px;
-                Field { label: @tr("Name"); text <=> App.form.name; placeholder: App.form.host; horizontal-stretch: 3; }
+                Field { label: @tr("Name"); text <=> App.form.name; placeholder: root.kind == Kind.serial ? App.form.com : App.form.host; horizontal-stretch: 3; }
                 Field { label: @tr("Group"); text <=> App.form.group; horizontal-stretch: 2; }
             }
-            HorizontalLayout {
+            if root.kind != Kind.serial: HorizontalLayout {
                 spacing: 16px;
-                host := Field {
+                Field {
+                    init => { if (!root.started) { root.started = true; self.focus(); } }
                     label: @tr("Host");
                     text <=> App.form.host;
                     mono: true;
@@ -70,16 +77,80 @@ export component Editor inherits Dialog {
                     problem: App.problem == Problem.port ? @tr("The port must be 1 to 65535.") : "";
                 }
             }
-            HorizontalLayout {
+            if root.rdp || root.ssh || root.kind == Kind.rlogin: HorizontalLayout {
                 spacing: 16px;
                 Field {
                     label: @tr("Username");
                     text <=> App.form.username;
                     problem: App.problem == Problem.username ? @tr("Enter the user name for this server.") : "";
                 }
-                if !App.form.ssh: Field { label: @tr("Domain"); text <=> App.form.domain; }
+                if root.rdp: Field { label: @tr("Domain"); text <=> App.form.domain; }
             }
-            if App.form.ssh: VerticalLayout {
+            if root.kind == Kind.serial: VerticalLayout {
+                spacing: 16px;
+                HorizontalLayout {
+                    spacing: 16px;
+                    Select {
+                        init => { if (!root.started) { root.started = true; self.focus(); } }
+                        label: @tr("Port");
+                        placeholder: @tr("Choose a port");
+                        text: App.form.com;
+                        choices: App.ports;
+                        horizontal-stretch: 3;
+                        opening => { App.find-ports(); }
+                        picked(i) => { App.form.com = App.ports[i]; }
+                        problem: App.problem == Problem.host ? @tr("Choose the port that the cable is in.") : "";
+                    }
+                    Select {
+                        label: @tr("Speed");
+                        text: App.form.speed;
+                        choices: ["1200", "2400", "4800", "9600", "19200", "38400", "57600", "115200", "230400", "460800", "921600"];
+                        horizontal-stretch: 2;
+                        picked(i) => { App.form.speed = self.choices[i]; }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 16px;
+                    Select {
+                        label: @tr("Data bits");
+                        text: self.choices[App.form.data-bits];
+                        choices: ["8", "7"];
+                        picked(i) => { App.form.data-bits = i; }
+                    }
+                    Select {
+                        label: @tr("Parity");
+                        text: self.choices[App.form.parity];
+                        choices: [@tr("None"), @tr("Odd"), @tr("Even")];
+                        picked(i) => { App.form.parity = i; }
+                    }
+                    Select {
+                        label: @tr("Stop bits");
+                        text: self.choices[App.form.stop-bits];
+                        choices: ["1", @tr("1.5"), "2"];
+                        picked(i) => { App.form.stop-bits = i; }
+                    }
+                }
+                Select {
+                    label: @tr("Flow control");
+                    text: self.choices[App.form.flow];
+                    choices: [@tr("None"), "XON/XOFF", "RTS/CTS", "DSR/DTR"];
+                    picked(i) => { App.form.flow = i; }
+                }
+                Note { text: @tr("The manual of the equipment usually has these values. 9600, 8, none, 1 is the most common."); }
+            }
+            if !root.rdp && !root.ssh && root.kind != Kind.serial: Rectangle {
+                border-radius: Tokens.card;
+                background: Tokens.warn.with-alpha(0.10);
+                HorizontalLayout {
+                    padding: 12px;
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    spacing: 12px;
+                    VerticalLayout { alignment: start; Icon { d: Icons.warning; ink: Tokens.warn; } }
+                    Note { text: @tr("{} is not encrypted. Others on the network can read everything you type, also passwords. Use SSH if the server supports it.", App.kind-name(root.kind)); color: Tokens.warn; }
+                }
+            }
+            if root.ssh: VerticalLayout {
                 spacing: 6px;
                 Label { text: @tr("Sign in with"); font-size: 13px; font-weight: 600; }
                 HorizontalLayout {
@@ -91,7 +162,7 @@ export component Editor inherits Dialog {
                     }
                 }
             }
-            if App.form.ssh && App.form.with-key: VerticalLayout {
+            if root.ssh && App.form.with-key: VerticalLayout {
                 spacing: 8px;
                 HorizontalLayout {
                     spacing: 8px;
@@ -109,12 +180,12 @@ export component Editor inherits Dialog {
                 }
                 Note { text: @tr("NexDesk only saves where the file is, never what is in it."); }
             }
-            if App.form.ssh && !App.form.with-key && !App.password-saved: VerticalLayout {
+            if root.ssh && !App.form.with-key && !App.password-saved: VerticalLayout {
                 spacing: 8px;
                 Field { label: @tr("Password"); text <=> App.password; input-type: password; }
                 Note { text: @tr("Saved in Windows Credential Manager on this computer. Leave it empty to be asked when you connect."); }
             }
-            if !App.form.ssh || App.password-saved: Rectangle {
+            if root.rdp || App.password-saved: Rectangle {
                 border-radius: Tokens.card;
                 border-width: 1px;
                 border-color: Tokens.edge;
@@ -143,7 +214,7 @@ export component Editor inherits Dialog {
                     Note { text: @tr("Saved in Windows Credential Manager on this computer. NexDesk never shows it again."); }
                 }
             }
-            if !App.form.ssh: VerticalLayout {
+            if root.rdp: VerticalLayout {
                 spacing: 6px;
                 Label { text: @tr("Display"); font-size: 13px; font-weight: 600; }
                 HorizontalLayout {
@@ -169,7 +240,7 @@ export component Editor inherits Dialog {
                     }
                 }
             }
-            if !App.form.ssh: HorizontalLayout {
+            if root.rdp: HorizontalLayout {
                 spacing: 12px;
                 VerticalLayout {
                     horizontal-stretch: 1;
@@ -181,7 +252,7 @@ export component Editor inherits Dialog {
                     Switch { label: @tr("Share the clipboard"); checked <=> App.form.share-clipboard; }
                 }
             }
-            if !App.form.ssh: HorizontalLayout {
+            if root.rdp: HorizontalLayout {
                 spacing: 12px;
                 VerticalLayout {
                     horizontal-stretch: 1;
@@ -193,7 +264,7 @@ export component Editor inherits Dialog {
                     Switch { label: @tr("Share this computer's drives"); checked <=> App.form.share-drives; }
                 }
             }
-            if !App.form.ssh: HorizontalLayout {
+            if root.rdp: HorizontalLayout {
                 spacing: 12px;
                 VerticalLayout {
                     horizontal-stretch: 1;

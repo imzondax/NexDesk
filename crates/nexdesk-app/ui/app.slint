@@ -1,6 +1,11 @@
 // NexDesk, KG Tech
 import { Reach, Status } from "controls.slint";
+import { Icons } from "tokens.slint";
 
+// In the order of the editor.
+export enum Kind { rdp, ssh, serial, telnet, rlogin, raw }
+// Why a serial port could not be opened.
+export enum PortProblem { none, missing, in-use, silent, settings }
 export enum View { home, session, settings }
 export enum Popup { none, editor, forget, about, licences, update, new-server, changed-key }
 export enum Update { unknown, checking, newest, available, downloading, failed }
@@ -11,7 +16,7 @@ export struct Item {
     name: string,
     host: string,
     username: string,
-    ssh: bool,
+    kind: Kind,
     favourite: bool,
     password-saved: bool,
     used: string,
@@ -25,7 +30,7 @@ export struct Session {
     id: int,
     name: string,
     host: string,
-    ssh: bool,
+    kind: Kind,
     // Signs in with a key file.
     with-key: bool,
     // Windows' SSH client is missing or too old.
@@ -37,17 +42,26 @@ export struct Session {
     no-password: bool,
     // The port that did not answer, or 0 for any other problem.
     silent-port: int,
+    port-problem: PortProblem,
     error: string,
 }
 
 export struct Form {
-    ssh: bool,
+    kind: Kind,
     // Signs in with the key file instead of a password.
     with-key: bool,
     key-file: string,
     name: string,
     host: string,
     port: string,
+    // The serial port, with the name of the device when it is connected.
+    com: string,
+    speed: string,
+    // The place in the list of choices.
+    data-bits: int,
+    parity: int,
+    stop-bits: int,
+    flow: int,
     username: string,
     domain: string,
     group: string,
@@ -91,6 +105,8 @@ export global App {
     in-out property <Form> form;
     // Typed in the editor and not saved yet. A saved password never comes back here.
     in-out property <string> password;
+    // The serial ports of this computer.
+    in property <[string]> ports;
     in property <bool> is-saved;
     in property <bool> password-saved;
     in property <Problem> problem;
@@ -110,6 +126,7 @@ export global App {
     callback edit(int);
     callback new-connection();
     callback browse-key();
+    callback find-ports();
     callback save();
     callback delete();
     callback replace-password();
@@ -137,9 +154,20 @@ export global App {
     callback maximise();
     callback quit();
 
+    pure public function icon(kind: Kind) -> string {
+        return kind == Kind.rdp ? Icons.desktop : kind == Kind.serial ? Icons.plug : Icons.terminal;
+    }
+    pure public function kind-name(kind: Kind) -> string {
+        return kind == Kind.rdp ? @tr("Remote desktop") : kind == Kind.ssh ? "SSH" : kind == Kind.serial ? @tr("Serial") : kind == Kind.telnet ? "Telnet" : kind == Kind.rlogin ? "Rlogin" : "Raw";
+    }
+    pure public function default-port(kind: Kind) -> string {
+        return kind == Kind.rdp ? "3389" : kind == Kind.ssh ? "22" : kind == Kind.telnet ? "23" : kind == Kind.rlogin ? "513" : kind == Kind.raw ? "9100" : "";
+    }
+
     // Text that the Rust code needs in the chosen language.
     pure public function sign-in-text(host: string) -> string { return @tr("Sign in to {}", host); }
     pure public function key-text(file: string) -> string { return @tr("Password for the key {}", file); }
+    pure public function ended-text() -> string { return @tr("The other side closed the connection."); }
     pure public function today(time: string) -> string { return @tr("Today {}", time); }
     pure public function yesterday() -> string { return @tr("Yesterday"); }
     pure public function never() -> string { return @tr("Never"); }

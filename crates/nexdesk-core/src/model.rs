@@ -6,6 +6,10 @@ pub enum Kind {
     #[default]
     Rdp,
     Ssh,
+    Serial,
+    Telnet,
+    Rlogin,
+    Raw,
 }
 
 impl Kind {
@@ -13,6 +17,42 @@ impl Kind {
         match self {
             Self::Rdp => 3389,
             Self::Ssh => 22,
+            Self::Serial => 0,
+            Self::Telnet => 23,
+            Self::Rlogin => 513,
+            Self::Raw => 9100,
+        }
+    }
+
+    /// Whether NexDesk signs in. With the others the user signs in inside the session, if at all.
+    pub fn has_login(self) -> bool {
+        matches!(self, Self::Rdp | Self::Ssh)
+    }
+}
+
+/// How a serial port is set up, with the numbers that Windows uses.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Serial {
+    /// Bits per second.
+    pub speed: u32,
+    /// 7 or 8.
+    pub data_bits: u8,
+    /// 0 is none, 1 odd and 2 even.
+    pub parity: u8,
+    /// 0 is one, 1 one and a half, and 2 two.
+    pub stop_bits: u8,
+    /// 0 is none, 1 XON/XOFF, 2 RTS/CTS and 3 DSR/DTR.
+    pub flow: u8,
+}
+
+impl Default for Serial {
+    fn default() -> Self {
+        Self {
+            speed: 9600,
+            data_bits: 8,
+            parity: 0,
+            stop_bits: 0,
+            flow: 0,
         }
     }
 }
@@ -23,7 +63,9 @@ pub struct Connection {
     pub id: Option<i64>,
     pub kind: Kind,
     pub name: String,
+    /// For a serial connection the port, such as COM3.
     pub host: String,
+    /// 0 for a serial connection.
     pub port: u16,
     pub username: String,
     pub domain: String,
@@ -42,6 +84,7 @@ pub struct Connection {
     pub share_clipboard: bool,
     /// SSH: the file with the private key. Empty signs in with a password.
     pub key_file: String,
+    pub serial: Serial,
     /// Unix seconds. Filled in by storage from the usage history and ignored when saving.
     pub last_used: Option<i64>,
 }
@@ -65,6 +108,7 @@ impl Default for Connection {
             share_drives: false,
             share_clipboard: true,
             key_file: String::new(),
+            serial: Serial::default(),
             last_used: None,
         }
     }
@@ -74,7 +118,7 @@ impl Default for Connection {
 pub enum InvalidConnection {
     #[error("the host is empty or not a host name or address")]
     Host,
-    #[error("signing in with a key needs a user name")]
+    #[error("this needs a user name")]
     Username,
     #[error("the key file is missing")]
     KeyFile,
@@ -97,6 +141,11 @@ impl Connection {
         ] {
             *field = field.trim().to_owned();
         }
+        let number = self.host.strip_prefix("COM");
+        let com_port = number.is_some_and(|n| n.parse::<u16>().is_ok());
+        if self.kind == Kind::Serial && !com_port {
+            return Err(InvalidConnection::Host);
+        }
         // One colon means "host:port", which belongs in the port field. IPv6 has at least two.
         let colons = self.host.matches(':').count();
         if self.host.is_empty() || self.host.contains(char::is_whitespace) || colons == 1 {
@@ -107,10 +156,11 @@ impl Connection {
         if ssh && (self.host.starts_with('-') || self.host.contains(['@', '/', '"'])) {
             return Err(InvalidConnection::Host);
         }
-        if ssh && !self.key_file.is_empty() && self.username.is_empty() {
+        let named = ssh && !self.key_file.is_empty() || self.kind == Kind::Rlogin;
+        if named && self.username.is_empty() {
             return Err(InvalidConnection::Username);
         }
-        if self.port == 0 {
+        if self.port == 0 && self.kind != Kind::Serial {
             return Err(InvalidConnection::Port);
         }
         // Limits of the RDP display settings.
@@ -191,6 +241,19 @@ mod tests {
         assert!(c.clone().validated().is_ok());
         c.key_file = "id".into();
         assert_eq!(c.validated(), Err(InvalidConnection::Username));
+    }
+
+    #[test]
+    fn serial_takes_only_com_ports_and_no_network_port() {
+        let serial = |host: &str| Connection {
+            kind: Kind::Serial,
+            port: 0,
+            ..with_host(host)
+        };
+        assert_eq!(serial(" COM12 ").validated().unwrap().name, "COM12");
+        for host in ["", "COM", "srv", "COM1\\x"] {
+            assert_eq!(serial(host).validated(), Err(InvalidConnection::Host));
+        }
     }
 
     #[test]
