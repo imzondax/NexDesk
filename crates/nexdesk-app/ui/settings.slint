@@ -1,7 +1,7 @@
 // NexDesk, KG Tech
 import { Tokens } from "tokens.slint";
 import { Button, Divider, Heading, Keys, Label, Look, Note, Page, Segments, Switch } from "controls.slint";
-import { App, Popup } from "app.slint";
+import { App, Popup, Update } from "app.slint";
 
 component Row inherits HorizontalLayout {
     in property <string> title;
@@ -69,6 +69,25 @@ export component Settings inherits Page {
                         title: @tr("Saved passwords");
                         note: @tr("Kept in Windows Credential Manager, not in NexDesk’s own files.");
                         Button { text: @tr("Forget all"); look: Look.danger; clicked => { App.popup = Popup.forget; } }
+                    }
+                }
+                VerticalLayout {
+                    spacing: 16px;
+                    Heading { text: @tr("Updates"); }
+                    Row {
+                        title: @tr("Version {}", App.version);
+                        note: App.update == Update.checking ? @tr("Checking…")
+                            : App.update == Update.newest ? @tr("You have the newest version.")
+                            : App.update == Update.available ? @tr("Version {} is available.", App.new-version)
+                            : App.update == Update.downloading ? @tr("Downloading…")
+                            : App.update == Update.failed ? @tr("Could not reach GitHub. Try again later.")
+                            : @tr("NexDesk looks for new versions on GitHub.");
+                        Button {
+                            text: App.update == Update.available ? @tr("Update") : @tr("Check for updates");
+                            clicked => {
+                                if (App.update == Update.available) { App.popup = Popup.update; } else { App.look-for-update(); }
+                            }
+                        }
                     }
                 }
                 VerticalLayout {

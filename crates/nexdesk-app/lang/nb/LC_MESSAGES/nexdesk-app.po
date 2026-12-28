@@ -273,8 +273,14 @@ msgstr "Hurtigtaster"
 msgid "Show or hide sidebar"
 msgstr "Vis eller skjul sidepanel"
 
+msgid "Share the clipboard"
+msgstr "Del utklippstavlen"
+
 msgid "Share this computer's drives"
 msgstr "Del stasjonene på denne maskinen"
+
+msgid "The server can read what you copy on this computer."
+msgstr "Serveren kan lese det du kopierer på denne maskinen."
 
 msgid "The server can read and change files on all your drives."
 msgstr "Serveren kan lese og endre filer på alle stasjonene dine."
@@ -347,3 +353,42 @@ msgstr "{} De andre øktene dine er ikke berørt."
 
 msgid "The server did not answer on port {}. Check that it is running and that this computer is on the right network. Your other sessions are not affected."
 msgstr "Serveren svarte ikke på port {}. Sjekk at den kjører, og at denne maskinen er på riktig nettverk. De andre øktene dine er ikke berørt."
+
+msgid "Updates"
+msgstr "Oppdateringer"
+
+msgid "Checking…"
+msgstr "Sjekker …"
+
+msgid "You have the newest version."
+msgstr "Du har den nyeste versjonen."
+
+msgid "Version {} is available."
+msgstr "Versjon {} er tilgjengelig."
+
+msgid "Downloading…"
+msgstr "Laster ned …"
+
+msgid "Could not reach GitHub. Try again later."
+msgstr "Fikk ikke kontakt med GitHub. Prøv igjen senere."
+
+msgid "NexDesk looks for new versions on GitHub."
+msgstr "NexDesk ser etter nye versjoner på GitHub."
+
+msgid "Update"
+msgstr "Oppdater"
+
+msgid "Check for updates"
+msgstr "Se etter oppdateringer"
+
+msgid "Update NexDesk to version {}?"
+msgstr "Oppdatere NexDesk til versjon {}?"
+
+msgid "You have version {}. NexDesk closes, disconnects open sessions, and opens again when the update is done. Your connections and saved passwords stay."
+msgstr "Du har versjon {}. NexDesk lukkes, kobler fra åpne økter og åpnes igjen når oppdateringen er ferdig. Tilkoblingene og de lagrede passordene dine beholdes."
+
+msgid "The update could not be downloaded. Try again later."
+msgstr "Oppdateringen kunne ikke lastes ned. Prøv igjen senere."
+
+msgid "Later"
+msgstr "Senere"

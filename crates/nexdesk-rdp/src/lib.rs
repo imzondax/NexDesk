@@ -19,6 +19,8 @@ pub struct Target {
     pub require_nla: bool,
     /// Let the server read and change files on this computer's drives.
     pub share_drives: bool,
+    /// Let the server read and set this computer's clipboard.
+    pub share_clipboard: bool,
 }
 
 /// Physical pixels, relative to the parent window.
@@ -41,13 +43,17 @@ pub struct Failure {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
-    /// The user is signed in. `verified` tells whether the server proved its identity.
+    /// The server's screen is there, which may still ask the user something. `verified` tells whether the server proved its identity.
     Connected {
         verified: bool,
     },
     /// The network dropped and the engine is trying again by itself.
     Reconnecting,
     Reconnected,
+    /// The user pressed the engine's own shortcut to leave full screen.
+    LeaveFullScreen,
+    /// The session has the keyboard in full screen, and the engine now sees every key first.
+    KeyboardTaken,
     /// Always the last event, sent once everything is cleaned up. `None` means a normal end.
     Closed(Option<Failure>),
 }
@@ -68,6 +74,8 @@ pub trait RdpSession {
     fn place(&self, bounds: Bounds);
     fn set_visible(&self, visible: bool);
     fn focus(&self);
+    /// Tells the session that the app is in full screen, where Alt+Tab and the Windows key go to the server.
+    fn set_full_screen(&self, full: bool);
     fn send_ctrl_alt_del(&self);
     fn disconnect(&self);
 }

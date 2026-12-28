@@ -7,6 +7,7 @@ mod overlays;
 mod reach;
 mod sessions;
 mod shortcuts;
+mod update;
 mod when;
 mod worker;
 
@@ -20,7 +21,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 use std::sync::mpsc::{Receiver, Sender};
 use std::time::Duration;
-use ui::{App, Form, Group, Item, MainWindow, Popup, Problem, Reach, Tokens};
+use ui::{App, Form, Group, Item, MainWindow, Popup, Problem, Reach, Tokens, Update, View};
 use windows::Win32::Globalization::GetUserDefaultUILanguage;
 use windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
 use windows::core::w;
@@ -33,6 +34,7 @@ mod ui {
 }
 
 const CHECK_EVERY: Duration = Duration::from_secs(30);
+const LOOK_FOR_UPDATES_EVERY: Duration = Duration::from_hours(24);
 /// How many connections the top of the home page shows.
 const MOST_USED: usize = 4;
 
@@ -56,6 +58,10 @@ struct State {
     commands: Option<Sender<Command>>,
     replies: Option<Receiver<Reply>>,
     checks: Option<Sender<Vec<reach::Server>>>,
+    /// A newer version on GitHub.
+    newer: Option<update::Version>,
+    /// The version the user was last asked about.
+    asked: Option<update::Version>,
 }
 
 thread_local! {
@@ -132,6 +138,7 @@ fn to_form(c: &Connection) -> Form {
         fixed_size: slint::format!("{width} × {height}"),
         require_nla: c.require_nla,
         share_drives: c.share_drives,
+        share_clipboard: c.share_clipboard,
         remember: false,
     }
 }
@@ -159,6 +166,7 @@ fn from_form(form: &Form, id: Option<i64>) -> Result<Connection, InvalidConnecti
         fullscreen: form.display == 1,
         require_nla: form.require_nla,
         share_drives: form.share_drives,
+        share_clipboard: form.share_clipboard,
         last_used: None,
     }
     .validated()
@@ -204,21 +212,89 @@ fn reach_of(state: &State, c: &Connection) -> Reach {
     }
 }
 
-fn check_servers() {
-    STATE.with_borrow(|s| {
-        if let Some(checks) = &s.checks {
-            let servers: BTreeSet<_> = checked(&s.connections)
-                .map(|c| (c.host.clone(), c.port))
-                .collect();
+/// Checks the servers whose circles are on screen.
+fn check_servers(window: &MainWindow) {
+    STATE.with_borrow_mut(|s| {
+        let servers: BTreeSet<_> = checked(&s.connections)
+            .map(|c| (c.host.clone(), c.port))
+            .collect();
+        s.online.retain(|server, _| servers.contains(server));
+        let home = window.global::<App>().get_view() == View::Home;
+        if let Some(checks) = &s.checks
+            && home
+            && !window.window().is_minimized()
+        {
             // The checker lives as long as the app, so sending cannot fail.
             let _ = checks.send(servers.into_iter().collect());
         }
     });
 }
 
+/// Looks for a newer version. `quiet`: does not mention a failure.
+fn look_for_update(window: &MainWindow, quiet: bool) {
+    let app = window.global::<App>();
+    if matches!(app.get_update(), Update::Checking | Update::Downloading) {
+        return;
+    }
+    let before = app.get_update();
+    app.set_update(Update::Checking);
+    std::thread::spawn(move || {
+        let found = update::check().ok();
+        // Fails only while the app is closing.
+        let _ = slint::invoke_from_event_loop(move || {
+            with_window(|window| {
+                let app = window.global::<App>();
+                app.set_update(match found {
+                    Some(Some(newer)) => {
+                        STATE.with_borrow_mut(|s| s.newer = Some(newer));
+                        app.set_new_version(update::show(newer).into());
+                        Update::Available
+                    }
+                    Some(None) => Update::Newest,
+                    None if quiet => before,
+                    None => Update::Failed,
+                });
+                ask_to_update(window);
+            });
+        });
+    });
+}
+
+/// Asks once per version, and not while a session or another dialog is on screen.
+fn ask_to_update(window: &MainWindow) {
+    let app = window.global::<App>();
+    let new = STATE.with_borrow(|s| s.newer.filter(|_| s.newer != s.asked));
+    if new.is_some() && app.get_view() != View::Session && app.get_popup() == Popup::None {
+        STATE.with_borrow_mut(|s| s.asked = new);
+        app.set_popup(Popup::Update);
+    }
+}
+
+fn install_update(window: &MainWindow) {
+    let app = window.global::<App>();
+    let Some(version) = STATE.with_borrow(|s| s.newer) else {
+        return;
+    };
+    if app.get_update() == Update::Downloading {
+        return;
+    }
+    app.set_update(Update::Downloading);
+    std::thread::spawn(move || {
+        let installer = update::fetch(version);
+        // Fails only while the app is closing.
+        let _ = slint::invoke_from_event_loop(move || {
+            if installer.is_ok_and(|file| update::install(&file).is_ok()) {
+                sessions::close_all();
+            } else {
+                with_window(|w| w.global::<App>().set_update(Update::Failed));
+            }
+        });
+    });
+}
+
 /// Updates only the circles that changed, so nothing else on the page is disturbed.
-fn show_reach(online: HashMap<reach::Server, bool>) {
-    STATE.with_borrow_mut(|s| s.online = online);
+fn show_reach(server: reach::Server, answered: bool) {
+    STATE.with_borrow_mut(|s| s.online.insert(server, answered));
     STATE.with_borrow(|s| {
         let reach: HashMap<_, _> = (s.connections.iter())
             .filter_map(|c| Some((c.id? as i32, reach_of(s, c))))
@@ -318,7 +394,10 @@ fn edit(window: &MainWindow, id: Option<i64>) {
 
 fn save(window: &MainWindow) {
     let app = window.global::<App>();
-    let id = STATE.with_borrow(|s| s.editing);
+    let (id, saving) = STATE.with_borrow(|s| (s.editing, s.saving));
+    if saving {
+        return; // A second click would save a new connection twice.
+    }
     let problem = match from_form(&app.get_form(), id) {
         Ok(connection) => {
             STATE.with_borrow_mut(|s| s.saving = true);
@@ -340,6 +419,7 @@ fn handle(window: &MainWindow, reply: Reply) {
         logins,
         settings,
         stored,
+        problem,
     } = match reply {
         Reply::Loaded(loaded) => loaded,
         Reply::Failed(error) => {
@@ -347,7 +427,8 @@ fn handle(window: &MainWindow, reply: Reply) {
             return;
         }
     };
-    app.set_storage_error("".into());
+    let problem = problem.map(|e| slint::format!("{e}"));
+    app.set_storage_error(problem.unwrap_or_default());
     let editing = STATE.with_borrow_mut(|state| {
         state.connections = list;
         state.logins = logins;
@@ -356,8 +437,8 @@ fn handle(window: &MainWindow, reply: Reply) {
     });
     app.set_password_saved(editing);
     apply_look(window);
+    check_servers(window);
     show_list(window);
-    check_servers();
     sessions::refresh_tabs(window);
     if saving && let Some(id) = stored {
         app.set_popup(Popup::None);
@@ -445,6 +526,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if std::env::args().nth(1).as_deref() == Some("--remove-data") {
         return Ok(worker::remove_data()?);
     }
+    if host::already_running() {
+        return Ok(());
+    }
     // Groups the window with its Start menu shortcut. Only looks change if it fails.
     // SAFETY: passes a static string.
     let _ = unsafe { SetCurrentProcessExplicitAppUserModelID(w!("no.kgtech.nexdesk")) };
@@ -458,9 +542,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     STATE.with_borrow_mut(|s| {
         s.window = Some(window.as_weak());
         s.commands = Some(commands);
-        s.checks = Some(reach::start(|online| {
+        s.checks = Some(reach::start(|server, answered| {
             // Fails only while the app is closing.
-            let _ = slint::invoke_from_event_loop(move || show_reach(online));
+            let _ = slint::invoke_from_event_loop(move || show_reach(server, answered));
         }));
         app.set_rows(ModelRc::from(s.rows.clone()));
         app.set_top(ModelRc::from(s.top.clone()));
@@ -518,6 +602,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             send(Command::Set(key, value.into()));
         }
     });
+    app.on_look_for_update(|| with_window(|w| look_for_update(w, false)));
+    app.on_install_update(|| with_window(install_update));
     app.on_show(|view| with_window(|w| sessions::show(w, view)));
     app.on_go(|id| with_window(|w| sessions::go(w, id.into())));
     app.on_close_tab(|id| with_window(|w| sessions::close_tab(w, id.into())));
@@ -540,14 +626,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     STATE.with_borrow_mut(|s| s.replies = Some(replies));
     let recheck = slint::Timer::default();
     recheck.start(slint::TimerMode::Repeated, CHECK_EVERY, || {
-        with_window(|w| {
-            if !w.window().is_minimized() {
-                check_servers();
-            }
-        });
+        with_window(check_servers);
+        with_window(ask_to_update);
+    });
+    let updates = slint::Timer::default();
+    updates.start(slint::TimerMode::Repeated, LOOK_FOR_UPDATES_EVERY, || {
+        with_window(|w| look_for_update(w, true));
     });
     window.show()?;
     attach();
+    look_for_update(&window, true);
     slint::Timer::single_shot(Duration::from_millis(500), host::release_startup_memory);
     slint::run_event_loop()?;
     Ok(())
@@ -572,6 +660,7 @@ mod tests {
             fullscreen: false,
             require_nla: false,
             share_drives: true,
+            share_clipboard: false,
             last_used: None,
         }
     }

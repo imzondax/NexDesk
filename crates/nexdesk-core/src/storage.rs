@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use thiserror::Error;
 
-const SCHEMA_VERSION: i64 = 3;
+const SCHEMA_VERSION: i64 = 4;
 const DAY: i64 = 86_400;
 /// A use counts half as much after this many days.
 const HALF_LIFE_DAYS: f64 = 14.0;
@@ -79,6 +79,12 @@ impl Storage {
                 "ALTER TABLE connection ADD COLUMN share_drives INTEGER NOT NULL DEFAULT 0;",
             )?;
         }
+        if version < 4 {
+            // On, because the clipboard was always shared before this setting existed.
+            tx.execute_batch(
+                "ALTER TABLE connection ADD COLUMN share_clipboard INTEGER NOT NULL DEFAULT 1;",
+            )?;
+        }
         tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         tx.commit()?;
         Ok(Self { db })
@@ -103,11 +109,12 @@ impl Storage {
             height,
             c.fullscreen,
             c.require_nla,
-            c.share_drives
+            c.share_drives,
+            c.share_clipboard
         ];
         let Some(id) = c.id else {
             self.db.execute(
-                "INSERT INTO connection VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
+                "INSERT INTO connection VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)",
                 values,
             )?;
             return Ok(self.db.last_insert_rowid());
@@ -115,7 +122,7 @@ impl Storage {
         let changed = self.db.execute(
             "UPDATE connection SET name=?2, host=?3, port=?4, username=?5, domain=?6, grp=?7,
              tags=?8, favourite=?9, width=?10, height=?11, fullscreen=?12, require_nla=?13,
-             share_drives=?14 WHERE id=?1",
+             share_drives=?14, share_clipboard=?15 WHERE id=?1",
             values,
         )?;
         if changed == 0 {
@@ -168,7 +175,7 @@ impl Storage {
 
         let mut query = self.db.prepare(
             "SELECT id, name, host, port, username, domain, grp, tags, favourite, width, height,
-             fullscreen, require_nla, share_drives,
+             fullscreen, require_nla, share_drives, share_clipboard,
              (SELECT max(used_at) FROM usage WHERE connection_id = id) FROM connection",
         )?;
         let mut all = query
@@ -187,7 +194,8 @@ impl Storage {
                     fullscreen: r.get(11)?,
                     require_nla: r.get(12)?,
                     share_drives: r.get(13)?,
-                    last_used: r.get(14)?,
+                    share_clipboard: r.get(14)?,
+                    last_used: r.get(15)?,
                 })
             })?
             .collect::<Result<Vec<_>, _>>()?;
@@ -240,6 +248,7 @@ mod tests {
             fullscreen: true,
             require_nla: false,
             share_drives: true,
+            share_clipboard: false,
             last_used: None,
         };
         c.id = Some(s.save(c.clone()).unwrap());
@@ -319,7 +328,7 @@ mod tests {
             (old.id, old.name.as_str(), old.last_used),
             (Some(7), "old", Some(1_799_999_999))
         );
-        assert!(old.require_nla && !old.fullscreen && !old.share_drives);
+        assert!(old.require_nla && !old.fullscreen && !old.share_drives && old.share_clipboard);
     }
 
     #[test]

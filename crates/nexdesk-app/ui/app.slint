@@ -2,7 +2,8 @@
 import { Reach, Status } from "controls.slint";
 
 export enum View { home, session, settings }
-export enum Popup { none, editor, forget, about, licences }
+export enum Popup { none, editor, forget, about, licences, update }
+export enum Update { unknown, checking, newest, available, downloading, failed }
 export enum Problem { none, host, port }
 
 export struct Item {
@@ -46,6 +47,7 @@ export struct Form {
     fixed-size: string,
     require-nla: bool,
     share-drives: bool,
+    share-clipboard: bool,
     remember: bool,
 }
 
@@ -85,6 +87,10 @@ export global App {
     in property <bool> require-nla: true;
     in property <string> version;
     in property <string> licences;
+    in property <Update> update;
+    in property <string> new-version;
+    callback look-for-update();
+    callback install-update();
 
     callback open(int);
     callback star(int);

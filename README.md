@@ -30,7 +30,9 @@ remote desktop control that is built into Windows, and adds tabs, saved connecti
 - **See what is online.** A circle on favourites and the most used servers is green when remote desktop answers and
   red when it does not. NexDesk checks every 30 seconds.
 - **Share your drives, if you want.** Each connection can give the server access to this computer's drives.
+- **Shared clipboard.** Copy and paste between this computer and the server. You can turn it off for each connection.
 - **English and Norwegian (bokmål).** NexDesk follows the language of Windows, and you can change it in Settings.
+- **Updates.** NexDesk asks when a new version is on GitHub, and installs it if you say yes.
 - **Light and dark theme**, following Windows or chosen by you.
 
 | Shortcut | What it does |
@@ -40,7 +42,7 @@ remote desktop control that is built into Windows, and adds tabs, saved connecti
 | Ctrl+Shift+Space | Quick switch |
 | Ctrl+Alt+Break | Full screen on or off |
 
-They also work while a remote session has the keyboard.
+They also work while a remote session has the keyboard. In full screen, Alt+Tab and the Windows key go to the server.
 
 ## Install
 
@@ -57,8 +59,12 @@ NexDesk needs 64-bit Windows 10 or 11. It has only been tested on Windows 11.
 - Windows' own dialog asks for your password. It is never typed into NexDesk or shown again.
 - Saved passwords are in Windows Credential Manager. The connection database holds no passwords.
 - Network Level Authentication is required by default, and Windows warns about certificates it cannot verify.
+- The clipboard is shared unless you turn it off for a connection. Every connected server can then read what you copy,
+  also passwords.
 - Drive sharing is off until you turn it on. While it is on, the server can read and change files on all your drives, so
   use it only with servers you trust.
+- NexDesk asks GitHub for new versions when it starts and once a day. It sends nothing about you or your connections,
+  but GitHub sees your IP address. Updates come over HTTPS from this repository's releases and are not code-signed yet.
 - **Malware that runs as your Windows user could still read saved passwords.** This is true for every program that
   uses Credential Manager. Leave "Remember login" off for servers where that matters.
 

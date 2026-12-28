@@ -15,7 +15,7 @@ nexdesk-credentials = { path = "../nexdesk-credentials" }
 nexdesk-rdp = { path = "../nexdesk-rdp" }
 raw-window-handle = "0.6.2"
 thiserror = "2.0.27"
-windows = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Globalization", "Win32_Graphics_Dwm", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_System_Threading", "Win32_System_Time", "Win32_UI_HiDpi", "Win32_UI_Input", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Globalization", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Security", "Win32_System_Com", "Win32_System_Com_Urlmon", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_System_Threading", "Win32_System_Time", "Win32_UI_HiDpi", "Win32_UI_Input", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 # Software renderer only: measured 75 ms start and 25 MB idle, against 550 ms and 171 MB with FemtoVG.
 slint = { version = "1.19.1", default-features = false, features = ["std", "compat-1-18", "accessibility", "backend-winit", "renderer-software", "raw-window-handle-06"] }
 

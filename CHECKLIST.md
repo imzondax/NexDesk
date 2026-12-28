@@ -21,3 +21,9 @@ Signing in can take over a session that is already open on that server.
 10. [ ] Full screen, and back with the bar and with Ctrl+Alt+Break.
 11. [ ] Unplug the network for 10 seconds. The tab says "Reconnecting" and then continues.
 12. [ ] Close NexDesk while connected. It exits within 3 seconds.
+13. [ ] Connect to a server that shows a notice before signing in. The notice appears in the tab and can be answered.
+14. [ ] In full screen, Alt+Tab and the Windows key act on the server. Outside full screen they act on this computer.
+15. [ ] Copy text both ways. Turn off "Share the clipboard", connect again: it no longer works.
+16. [ ] Turn on "Share this computer's drives" and connect. The drives are listed in File Explorer on the server.
+17. [ ] In full screen, only NexDesk's own bar is at the top, and nothing from the window behind shows.
+18. [ ] With an older version installed, NexDesk asks to update. Choose Update: it closes, installs and opens as the new version.

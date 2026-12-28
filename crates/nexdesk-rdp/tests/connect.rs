@@ -53,6 +53,7 @@ fn parallel_sessions_start_nla_without_offering_anything_weaker() {
             resolution: None,
             require_nla: true,
             share_drives: true,
+            share_clipboard: false,
         };
         let bounds = Bounds {
             x: 0,

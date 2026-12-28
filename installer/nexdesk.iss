@@ -55,8 +55,15 @@ Name: "{autodesktop}\NexDesk"; Filename: "{app}\nexdesk.exe"; AppUserModelID: "n
 
 [Run]
 Filename: "{app}\nexdesk.exe"; Description: "{cm:LaunchProgram,NexDesk}"; Flags: nowait postinstall skipifsilent
+; NexDesk's own update installs silently and asks for this.
+Filename: "{app}\nexdesk.exe"; Flags: nowait skipifnotsilent; Check: Reopen
 
 [Code]
+function Reopen: Boolean;
+begin
+  Result := ExpandConstant('{param:reopen|0}') = '1';
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   ExitCode: Integer;

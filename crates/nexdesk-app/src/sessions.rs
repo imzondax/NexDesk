@@ -2,7 +2,9 @@
 //! Tabs: connecting, showing and closing sessions. Everything here runs on the UI thread.
 use crate::ui::{App, MainWindow, Popup, Session, Status, View};
 use crate::worker::{Command, Reply};
-use crate::{STATE, address, handle, host, overlays, send, set_rows, show_list};
+use crate::{
+    STATE, address, check_servers, handle, host, overlays, send, set_rows, shortcuts, show_list,
+};
 use nexdesk_core::Connection;
 use nexdesk_credentials::{Credential, CredentialError, CredentialStore, WindowsStore, prompt};
 use nexdesk_rdp::{Bounds, Event, Failure, MstscaxEngine, RdpEngine, RdpSession, Target};
@@ -20,6 +22,8 @@ struct Entry {
     status: Status,
     verified: bool,
     failure: Option<Failure>,
+    /// Why Windows did not save or delete the login, shown once connected.
+    not_saved: Option<CredentialError>,
 }
 
 pub struct Sessions {
@@ -171,6 +175,7 @@ fn connect(window: &MainWindow, id: i64) {
             status: Status::Busy,
             verified: false,
             failure: None,
+            not_saved: None,
         };
         let mut retry = false;
         match sessions.tabs.iter_mut().find(|t| t.id == id) {
@@ -196,7 +201,9 @@ fn connect(window: &MainWindow, id: i64) {
     std::thread::spawn(move || {
         let login = sign_in(id, &connection, parent, &message, retry);
         let _ = weak.upgrade_in_event_loop(move |window| match login {
-            Ok(Some(login)) => start(&window, id, generation, connection, login),
+            Ok(Some((login, not_saved))) => {
+                start(&window, id, generation, connection, login, not_saved);
+            }
             Ok(None) => closed(&window, id, generation, None),
             Err(e) => {
                 let failure = Failure {
@@ -215,28 +222,30 @@ fn sign_in_text(window: &MainWindow, connection: &Connection) -> String {
     window.global::<App>().invoke_sign_in_text(host).to_string()
 }
 
-/// Finds the login: the saved one, or what the user types. `None` means cancelled. Blocks.
+/// Finds the login: the saved one, or what the user types, with the error if Windows could not save
+/// or delete it. `None` means cancelled. Blocks.
 fn sign_in(
     id: i64,
     connection: &Connection,
     parent: isize,
     message: &str,
     retry: bool,
-) -> Result<Option<Credential>, CredentialError> {
+) -> Result<Option<(Credential, Option<CredentialError>)>, CredentialError> {
     let store = WindowsStore::default();
-    if !retry && let Some(saved) = store.read(id)? {
-        return Ok(Some(saved));
+    // When Credential Manager does not work, the user can still type the password.
+    if !retry && let Ok(Some(saved)) = store.read(id) {
+        return Ok(Some((saved, None)));
     }
     let username = crate::full_username(connection);
     let Some(answer) = prompt(parent, message, &username, retry, true)? else {
         return Ok(None);
     };
-    if answer.remember {
-        store.save(id, &answer.credential)?;
+    let stored = if answer.remember {
+        store.save(id, &answer.credential)
     } else {
-        store.delete(id)?;
-    }
-    Ok(Some(answer.credential))
+        store.delete(id)
+    };
+    Ok(Some((answer.credential, stored.err())))
 }
 
 /// Asks for a login in the Windows dialog and saves it, without connecting.
@@ -259,13 +268,21 @@ pub fn save_login(window: &MainWindow, id: i64) {
     });
 }
 
-fn start(window: &MainWindow, id: i64, generation: u64, connection: Connection, login: Credential) {
+fn start(
+    window: &MainWindow,
+    id: i64,
+    generation: u64,
+    connection: Connection,
+    login: Credential,
+    not_saved: Option<CredentialError>,
+) {
     let bounds = area(window);
     let weak = window.as_weak();
     STATE.with_borrow_mut(|state| {
         let Some(tab) = state.sessions.tab(id, generation) else {
             return; // Closed while signing in.
         };
+        tab.not_saved = not_saved;
         let target = Target {
             host: connection.host,
             port: connection.port,
@@ -274,6 +291,7 @@ fn start(window: &MainWindow, id: i64, generation: u64, connection: Connection, 
             resolution: connection.resolution,
             require_nla: connection.require_nla,
             share_drives: connection.share_drives,
+            share_clipboard: connection.share_clipboard,
         };
         let on_event = move |event| {
             let _ = weak.upgrade_in_event_loop(move |window| match event {
@@ -282,6 +300,8 @@ fn start(window: &MainWindow, id: i64, generation: u64, connection: Connection, 
                 }
                 Event::Reconnecting => _ = set_status(&window, id, generation, Status::Retry),
                 Event::Reconnected => _ = set_status(&window, id, generation, Status::Live),
+                Event::KeyboardTaken => shortcuts::go_first(),
+                Event::LeaveFullScreen => leave_full(&window, id),
                 Event::Closed(failure) => closed(&window, id, generation, failure),
             });
         };
@@ -301,14 +321,26 @@ fn set_status(window: &MainWindow, id: i64, generation: u64, status: Status) -> 
     found
 }
 
+/// Does nothing when NexDesk itself left full screen, which the session reports too.
+fn leave_full(window: &MainWindow, id: i64) {
+    let on_screen =
+        STATE.with_borrow(|s| s.sessions.full && s.sessions.shown().is_some_and(|t| t.id == id));
+    if on_screen {
+        toggle_full(window);
+    }
+}
+
 fn connected(window: &MainWindow, id: i64, generation: u64, verified: bool, fullscreen: bool) {
-    STATE.with_borrow_mut(|state| {
-        if let Some(tab) = state.sessions.tab(id, generation) {
-            tab.verified = verified;
-        }
+    let first = STATE.with_borrow_mut(|state| {
+        let tab = state.sessions.tab(id, generation)?;
+        tab.verified = verified;
+        (tab.status == Status::Busy).then(|| tab.not_saved.take())
     });
-    if set_status(window, id, generation, Status::Live) {
-        send(Command::Used(id));
+    // After a network drop this may come again, and then only the status counts.
+    if set_status(window, id, generation, Status::Live)
+        && let Some(not_saved) = first
+    {
+        send(Command::Used(id, not_saved));
         let shown = STATE
             .with_borrow(|s| !s.sessions.full && s.sessions.shown().is_some_and(|t| t.id == id));
         if fullscreen && shown {
@@ -318,6 +350,10 @@ fn connected(window: &MainWindow, id: i64, generation: u64, verified: bool, full
 }
 
 fn closed(window: &MainWindow, id: i64, generation: u64, failure: Option<Failure>) {
+    if failure.as_ref().is_some_and(|f| f.bad_login) {
+        // Sending a wrong password again and again can lock the account.
+        send(Command::ForgetPassword(id));
+    }
     let quit = STATE.with_borrow_mut(|state| {
         let sessions = &mut state.sessions;
         sessions.closing.retain(|t| t.generation != generation);
@@ -396,7 +432,11 @@ pub fn refresh_tabs(window: &MainWindow) -> Option<i64> {
 /// Shows the right page, tab and session, and gives it the keyboard.
 pub fn update_view(window: &MainWindow) {
     let app = window.global::<App>();
+    let before = app.get_view();
     let shown = refresh_tabs(window);
+    if before != View::Home && app.get_view() == View::Home {
+        check_servers(window);
+    }
     let active = host::is_active(window.window());
     let (full, live) = STATE.with_borrow_mut(|state| {
         let sessions = &mut state.sessions;
@@ -406,6 +446,7 @@ pub fn update_view(window: &MainWindow) {
             if let Some(session) = &tab.session {
                 let visible = Some(tab.id) == shown && tab.status == Status::Live;
                 session.set_visible(visible);
+                session.set_full_screen(sessions.full);
                 live |= visible;
                 if visible && active {
                     session.focus();
@@ -507,6 +548,7 @@ mod tests {
             status: Status::Live,
             verified: true,
             failure: None,
+            not_saved: None,
         }
     }
 

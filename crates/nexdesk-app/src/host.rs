@@ -6,7 +6,9 @@ use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
-use windows::Win32::System::Threading::{GetCurrentProcess, SetProcessWorkingSetSize};
+use windows::Win32::System::Threading::{
+    CreateMutexW, GetCurrentProcess, SetProcessWorkingSetSize,
+};
 use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetActiveWindow, GetFocus, SetFocus};
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
@@ -40,6 +42,7 @@ pub fn attach(window: &slint::Window) -> bool {
         return false;
     };
     HOST.with(|h| h.window.set(handle.0 as isize));
+    make_solid(handle);
     round_corners(handle);
     set_icon(handle);
     // SAFETY: the window belongs to this thread and `messages` is a static function.
@@ -84,6 +87,16 @@ fn set_icon(window: HWND) {
 pub fn release_startup_memory() {
     // SAFETY: the pseudo handle is always valid, and these sizes ask Windows to trim. Failure is harmless.
     let _ = unsafe { SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX) };
+}
+
+/// Slint makes every window see-through, and then the window behind shows around a session.
+fn make_solid(window: HWND) {
+    let off = DWM_BLURBEHIND {
+        dwFlags: DWM_BB_ENABLE,
+        ..Default::default()
+    };
+    // SAFETY: passes a valid structure. Failure only leaves the window as it was.
+    let _ = unsafe { DwmEnableBlurBehindWindow(window, &off) };
 }
 
 fn round_corners(window: HWND) {
@@ -142,6 +155,26 @@ extern "system" fn never_active(
     }
     // SAFETY: passes the message on to winit's window procedure.
     unsafe { DefSubclassProc(window, message, w, l) }
+}
+
+/// True when NexDesk already runs for this user, and then shows its window.
+pub fn already_running() -> bool {
+    // SAFETY: static names. The handle stays open on purpose, until this process ends.
+    unsafe {
+        let Ok(_only) = CreateMutexW(None, false, w!("no.kgtech.nexdesk")) else {
+            return false;
+        };
+        if GetLastError() != ERROR_ALREADY_EXISTS {
+            return false;
+        }
+        if let Ok(window) = FindWindowW(w!("Window Class"), w!("NexDesk")) {
+            if IsIconic(window).as_bool() {
+                let _ = ShowWindow(window, SW_RESTORE);
+            }
+            let _ = SetForegroundWindow(window);
+        }
+    }
+    true
 }
 
 pub fn activate() {
@@ -216,6 +249,14 @@ extern "system" fn messages(
         let session = unsafe { IsChild(window, GetFocus()) }.as_bool();
         HOST.with(|h| h.session_had_focus.set(session));
     }
+    // In full screen the window has no frame, and Windows paints an old-style title bar on top.
+    // SAFETY: only reads the window's style.
+    let frame = unsafe { GetWindowLongPtrW(window, GWL_STYLE) } as u32 & WS_CAPTION.0 != 0;
+    let l = match message {
+        WM_NCPAINT if !frame => return LRESULT(0),
+        WM_NCACTIVATE if !frame => LPARAM(-1), // Documented as: do not paint the frame.
+        _ => l,
+    };
     // SAFETY: passes the message on to winit's window procedure.
     let result = unsafe { DefSubclassProc(window, message, w, l) };
     match message {

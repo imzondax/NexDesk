@@ -21,6 +21,8 @@ pub struct Connection {
     pub require_nla: bool,
     /// Let the server use this computer's drives.
     pub share_drives: bool,
+    /// Let the server read and set this computer's clipboard.
+    pub share_clipboard: bool,
     /// Unix seconds. Filled in by storage from the usage history and ignored when saving.
     pub last_used: Option<i64>,
 }
@@ -41,6 +43,7 @@ impl Default for Connection {
             fullscreen: false,
             require_nla: true,
             share_drives: false,
+            share_clipboard: true,
             last_used: None,
         }
     }

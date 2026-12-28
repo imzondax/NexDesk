@@ -5,8 +5,10 @@ use std::cell::RefCell;
 use std::ffi::c_void;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use windows::Win32::Foundation::*;
+use windows::Win32::Graphics::Gdi::{CreateRectRgn, SetWindowRgn};
 use windows::Win32::System::Com::*;
 use windows::Win32::System::Ole::{OleInitialize, OleUninitialize};
+use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::System::Variant::{VARIANT, VT_DISPATCH};
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
@@ -26,6 +28,9 @@ const WM_DISCONNECTED: u32 = WM_APP + 4;
 /// WPARAM 1: the control is reconnecting. 0: it is back.
 const WM_RECONNECT: u32 = WM_APP + 5;
 const WM_CTRL_ALT_DEL: u32 = WM_APP + 6;
+/// The server's screen is there. Its user may still have to answer something before signing in.
+const WM_CONNECTED: u32 = WM_APP + 7;
+const WM_LEAVE_FULL_SCREEN: u32 = WM_APP + 8;
 
 const TIMER_RESIZE: usize = 1;
 const TIMER_CLOSE: usize = 2;
@@ -42,6 +47,7 @@ struct Wanted {
     bounds: Bounds,
     visible: bool,
     focus: bool,
+    full: bool,
     close: bool,
 }
 
@@ -73,6 +79,9 @@ impl RdpSession for Session {
     }
     fn focus(&self) {
         self.update(WM_FOCUS_SESSION, |w| w.focus = true);
+    }
+    fn set_full_screen(&self, full: bool) {
+        self.update(WM_SYNC, |w| w.full = full);
     }
     fn send_ctrl_alt_del(&self) {
         self.update(WM_CTRL_ALT_DEL, |_| {});
@@ -109,7 +118,12 @@ struct Host {
     shared: Shared,
     on_event: Box<dyn Fn(Event) + Send>,
     follow_window: bool,
+    connected: bool,
     logged_in: bool,
+    /// What the control was last told, to skip telling it again.
+    full: bool,
+    /// Width, height and scale.
+    size: Option<(u32, u32, u32)>,
     closing: bool,
     outcome: Option<Failure>,
 }
@@ -165,7 +179,10 @@ fn run(
                 shared: shared.clone(),
                 on_event,
                 follow_window: target.resolution.is_none(),
+                connected: false,
                 logged_in: false,
+                full: false,
+                size: None,
                 closing: false,
                 outcome: None,
             }));
@@ -264,6 +281,8 @@ fn create(parent: isize, target: &Target, shared: &Shared) -> Result<(HWND, HWND
         extra.never_prompt()?;
         put(&control, "DesktopWidth", width)?;
         put(&control, "DesktopHeight", height)?;
+        // The control's own default is 16.
+        put(&control, "ColorDepth", 32)?;
         Ok(control)
     };
     match prepare() {
@@ -293,6 +312,10 @@ fn connect(control: &IDispatch, target: Target) -> Result<()> {
     put(&settings, "NegotiateSecurityLayer", !target.require_nla)?;
     put(&settings, "SmartSizing", true)?;
     put(&settings, "RedirectDrives", target.share_drives)?;
+    put(&settings, "RedirectClipboard", target.share_clipboard)?;
+    // NexDesk makes its own window full screen and has its own bar there.
+    put(&settings, "ContainerHandledFullScreen", 1)?;
+    put(&settings, "DisplayConnectionBar", false)?;
     put_password(&settings, target.password)?;
     // Two first connects at once race inside the control and one fails with "class already exists".
     static CONNECT: Mutex<()> = Mutex::new(());
@@ -526,12 +549,14 @@ impl IDispatch_Impl for Events_Impl {
                 .and_then(|p| i32::try_from(&*p.rgvarg).ok())
         };
         match id {
+            2 => post(self.window, WM_CONNECTED, 0),
             3 => post(self.window, WM_LOGGED_IN, 0),
             4 => post(
                 self.window,
                 WM_DISCONNECTED,
                 arg.unwrap_or(0) as u32 as usize,
             ),
+            9 => post(self.window, WM_LEAVE_FULL_SCREEN, 0),
             17 | 34 => post(self.window, WM_RECONNECT, 1),
             33 => post(self.window, WM_RECONNECT, 0),
             _ => {}
@@ -546,9 +571,10 @@ fn desktop_size(width: i32, height: i32) -> (i32, i32) {
 }
 
 fn update_resolution(window: HWND) {
-    let Some(Some(control)) =
-        with_host(|h| (h.logged_in && h.follow_window).then(|| h.control.clone()))
-    else {
+    // A hidden session waits until it is shown, so one resize does not disturb every server.
+    let Some(Some(control)) = with_host(|h| {
+        (h.logged_in && h.follow_window && lock(&h.shared).visible).then(|| h.control.clone())
+    }) else {
         return;
     };
     let mut r = RECT::default();
@@ -559,6 +585,10 @@ fn update_resolution(window: HWND) {
     };
     let (width, height) = desktop_size(r.right, r.bottom);
     let (width, height) = (width as u32, height as u32);
+    let size = Some((width, height, scale));
+    if with_host(|h| std::mem::replace(&mut h.size, size)) == Some(size) {
+        return;
+    }
     let mut args = [width, height, width, height, 0, scale, 100].map(VARIANT::from);
     // Servers before 2012 R2 refuse this. SmartSizing then scales the picture instead.
     let _ = call(&control, "UpdateSessionDisplaySettings", &mut args);
@@ -594,11 +624,30 @@ fn sync(window: HWND) {
             show | order,
         )
     };
+    if visible {
+        // SAFETY: restarts a timer on our own window.
+        unsafe { SetTimer(Some(window), TIMER_RESIZE, 300, None) };
+    }
+    apply_full_screen();
     if focus {
         take_focus();
     }
     if close {
         disconnect(window);
+    }
+}
+
+fn apply_full_screen() {
+    let change = with_host(|h| {
+        let full = lock(&h.shared).full;
+        (h.connected && std::mem::replace(&mut h.full, full) != full)
+            .then(|| (h.control.clone(), full))
+    });
+    if let Some(Some((control, full))) = change {
+        // Without it the keys stay on this computer, as in a normal window.
+        let _ = put(&control, "FullScreen", full);
+        hide_own_bar();
+        keyboard_taken();
     }
 }
 
@@ -611,6 +660,29 @@ fn take_focus() {
     if let Some(Some(ax)) = ax {
         // SAFETY: ax was created on this thread; ATL forwards focus to the control.
         let _ = unsafe { SetFocus(Some(ax)) };
+        keyboard_taken();
+    }
+}
+
+/// The control shows its own bar for a few seconds in full screen, even with DisplayConnectionBar off.
+fn hide_own_bar() {
+    let mut bar = None;
+    // SAFETY: only windows of this thread are changed. Windows takes over the region, and an empty
+    // one leaves nothing to see or click.
+    unsafe {
+        while let Ok(next) = FindWindowExW(None, bar, w!("BBarWindowClass"), None) {
+            if GetWindowThreadProcessId(next, None) == GetCurrentThreadId() {
+                SetWindowRgn(next, Some(CreateRectRgn(0, 0, 0, 0)), false);
+            }
+            bar = Some(next);
+        }
+    }
+}
+
+/// The control listens to the whole keyboard while it has focus in full screen.
+fn keyboard_taken() {
+    if with_host(|h| h.full) == Some(true) {
+        notify(Event::KeyboardTaken);
     }
 }
 
@@ -699,18 +771,27 @@ extern "system" fn wndproc(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> 
         }
         WM_SYNC => sync(window),
         WM_FOCUS_SESSION => take_focus(),
-        WM_LOGGED_IN => {
-            with_host(|h| h.logged_in = true);
+        WM_CONNECTED => {
+            with_host(|h| h.connected = true);
+            apply_full_screen();
             notify(Event::Connected {
                 verified: is_verified(),
             });
+        }
+        WM_LOGGED_IN => {
+            with_host(|h| h.logged_in = true);
             update_resolution(window);
         }
-        WM_RECONNECT => notify(if w.0 == 1 {
-            Event::Reconnecting
-        } else {
-            Event::Reconnected
-        }),
+        WM_LEAVE_FULL_SCREEN => notify(Event::LeaveFullScreen),
+        WM_RECONNECT => {
+            // The server may have forgotten the size.
+            with_host(|h| h.size = None);
+            notify(if w.0 == 1 {
+                Event::Reconnecting
+            } else {
+                Event::Reconnected
+            });
+        }
         WM_CTRL_ALT_DEL => {
             if let Some((ax, control)) = with_host(|h| (h.ax, h.control.clone())) {
                 // SAFETY: ax was created on this thread. The control only sends keys while it has focus.

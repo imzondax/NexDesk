@@ -1,6 +1,5 @@
 // NexDesk, KG Tech
 //! Finds out which servers answer. Tries the remote desktop port, because many servers ignore ping.
-use std::collections::HashMap;
 use std::net::{TcpStream, ToSocketAddrs};
 use std::sync::mpsc::{Sender, channel};
 use std::time::Duration;
@@ -16,26 +15,20 @@ fn answers((host, port): &Server) -> bool {
         .is_ok_and(|mut all| all.any(|a| TcpStream::connect_timeout(&a, PATIENCE).is_ok()))
 }
 
-/// Checks each list of servers it is sent, on threads of its own.
-pub fn start(on_result: impl Fn(HashMap<Server, bool>) + Send + 'static) -> Sender<Vec<Server>> {
+/// Checks each list of servers it is sent, on threads of its own. Tells about each server at once.
+pub fn start(on_result: impl Fn(Server, bool) + Send + Sync + 'static) -> Sender<Vec<Server>> {
     let (sender, receiver) = channel::<Vec<Server>>();
     std::thread::spawn(move || {
         while let Ok(first) = receiver.recv() {
             // Only the newest list counts if several came in while checking.
             let servers = receiver.try_iter().last().unwrap_or(first);
-            let mut results = HashMap::new();
             for some in servers.chunks(32) {
                 std::thread::scope(|scope| {
-                    let checks: Vec<_> = some
-                        .iter()
-                        .map(|server| (server, scope.spawn(|| answers(server))))
-                        .collect();
-                    for (server, check) in checks {
-                        results.insert(server.clone(), check.join().unwrap_or(false));
+                    for server in some {
+                        scope.spawn(|| on_result(server.clone(), answers(server)));
                     }
                 });
             }
-            on_result(results);
         }
     });
     sender
@@ -54,9 +47,10 @@ mod tests {
         let (up, down) = (server(&open), server(&closed));
         drop(closed);
         let (results, received) = channel();
-        let checks = start(move |r| results.send(r).unwrap());
+        let checks = start(move |server, up| results.send((server, up)).unwrap());
         checks.send(vec![up.clone(), down.clone()]).unwrap();
-        let found = received.recv_timeout(Duration::from_secs(20)).unwrap();
-        assert_eq!(found, HashMap::from([(up, true), (down, false)]));
+        let next = || received.recv_timeout(Duration::from_secs(20)).unwrap();
+        // The closed port takes longer to answer.
+        assert_eq!([next(), next()], [(up, true), (down, false)]);
     }
 }

@@ -12,8 +12,8 @@ pub enum Command {
     Load,
     Save(Connection),
     Delete(i64),
-    /// The user signed in to this connection.
-    Used(i64),
+    /// The user connected, with what went wrong while saving the login, if anything.
+    Used(i64, Option<CredentialError>),
     ForgetPassword(i64),
     ForgetAll,
     Set(&'static str, String),
@@ -27,6 +27,8 @@ pub struct Loaded {
     pub settings: HashMap<String, String>,
     /// Set when the command saved this connection.
     pub stored: Option<i64>,
+    /// The command worked, but Credential Manager did not.
+    pub problem: Option<CredentialError>,
 }
 
 pub enum Reply {
@@ -85,7 +87,7 @@ fn run(
     logins: &dyn CredentialStore,
     now: i64,
 ) -> Result<Reply, WorkerError> {
-    let mut stored = None;
+    let (mut stored, mut problem) = (None, None);
     match command {
         Command::Load => {}
         Command::Save(new) => {
@@ -108,7 +110,8 @@ fn run(
             logins.delete(id)?;
             storage.delete(id)?;
         }
-        Command::Used(id) => {
+        Command::Used(id, not_saved) => {
+            problem = not_saved;
             storage.record_use(id, now)?;
         }
         Command::Set(key, value) => storage.set(key, &value)?,
@@ -119,11 +122,17 @@ fn run(
             logins.delete_all()?;
         }
     }
+    // Connections stay usable when Windows blocks Credential Manager.
+    let logins = logins.saved().unwrap_or_else(|e| {
+        problem = Some(e);
+        BTreeSet::new()
+    });
     Ok(Reply::Loaded(Loaded {
         list: storage.ranked(now)?,
-        logins: logins.saved()?,
+        logins,
         settings: storage.settings()?,
         stored,
+        problem,
     }))
 }
 
@@ -190,6 +199,9 @@ mod tests {
             Ok(())
         }
         fn saved(&self) -> Result<BTreeSet<i64>, CredentialError> {
+            if self.broken {
+                return Err(CredentialError::TooLong);
+            }
             Ok(self.ids.borrow().clone())
         }
         fn delete_all(&self) -> Result<(), CredentialError> {
@@ -233,6 +245,14 @@ mod tests {
         logins.broken = true;
         assert!(run(Command::Delete(1), &storage, &logins, 0).is_err());
         assert_eq!(storage.ranked(0).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn connections_are_listed_when_credential_manager_fails() {
+        let (storage, mut logins) = setup();
+        logins.broken = true;
+        let reply = run(Command::Load, &storage, &logins, 0).unwrap();
+        assert!(matches!(reply, Reply::Loaded(l) if l.list.len() == 2 && l.problem.is_some()));
     }
 
     #[test]

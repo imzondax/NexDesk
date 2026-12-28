@@ -5,7 +5,7 @@ import { Button, Dot, Heading, Icon, Label, Logo, Look, NavItem, Note, Press, St
 import { App, Popup, View } from "app.slint";
 import { Home } from "home.slint";
 import { Settings } from "settings.slint";
-import { About, Editor, ForgetAll, Licences } from "dialogs.slint";
+import { About, Editor, ForgetAll, Licences, UpdateDialog } from "dialogs.slint";
 export { App, Tokens }
 export { QuickSwitch, FullBar } from "overlays.slint";
 
@@ -345,4 +345,5 @@ export component MainWindow inherits Window {
     if App.popup == Popup.forget: ForgetAll { }
     if App.popup == Popup.about: About { }
     if App.popup == Popup.licences: Licences { }
+    if App.popup == Popup.update: UpdateDialog { }
 }

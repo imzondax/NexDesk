@@ -2,7 +2,7 @@
 import { AboutSlint } from "std-widgets.slint";
 import { Tokens, Icons } from "tokens.slint";
 import { Button, Dialog, DialogFooter, Field, Heading, Icon, Label, Logo, Look, Note, Page, Segments, Switch } from "controls.slint";
-import { App, Popup, Problem } from "app.slint";
+import { App, Popup, Problem, Update } from "app.slint";
 
 export component Editor inherits Dialog {
     property <bool> confirm-delete;
@@ -118,6 +118,18 @@ export component Editor inherits Dialog {
                 spacing: 12px;
                 VerticalLayout {
                     horizontal-stretch: 1;
+                    Label { text: @tr("Share the clipboard"); font-weight: 600; }
+                    Note { text: @tr("The server can read what you copy on this computer."); }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Switch { label: @tr("Share the clipboard"); checked <=> App.form.share-clipboard; }
+                }
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
                     Label { text: @tr("Share this computer's drives"); font-weight: 600; }
                     Note { text: @tr("The server can read and change files on all your drives."); }
                 }
@@ -171,6 +183,30 @@ export component ForgetAll inherits Dialog {
         Rectangle { horizontal-stretch: 1; }
         cancel := Button { text: @tr("Cancel"); clicked => { App.popup = Popup.none; } }
         Button { text: @tr("Forget all"); look: Look.solid-danger; clicked => { App.popup = Popup.none; App.forget-all(); } }
+    }
+}
+
+export component UpdateDialog inherits Dialog {
+    dismissed => { App.popup = Popup.none; }
+    init => { later.focus(); }
+    VerticalLayout {
+        padding: 24px;
+        spacing: 12px;
+        Heading { text: @tr("Update NexDesk to version {}?", App.new-version); font-size: 20px; }
+        Note {
+            text: @tr("You have version {}. NexDesk closes, disconnects open sessions, and opens again when the update is done. Your connections and saved passwords stay.", App.version);
+            font-size: 14px;
+        }
+        if App.update == Update.failed: Note { text: @tr("The update could not be downloaded. Try again later."); color: Tokens.bad; }
+    }
+    DialogFooter {
+        Rectangle { horizontal-stretch: 1; }
+        later := Button { text: @tr("Later"); clicked => { App.popup = Popup.none; } }
+        Button {
+            text: App.update == Update.downloading ? @tr("Downloading…") : @tr("Update");
+            look: Look.primary;
+            clicked => { App.install-update(); }
+        }
     }
 }
 
