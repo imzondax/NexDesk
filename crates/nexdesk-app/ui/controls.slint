@@ -205,10 +205,12 @@ export component Button inherits Press {
         padding-right: self.padding-left;
         spacing: 8px;
         alignment: center;
-        if root.icon != "": VerticalLayout {
+        if root.icon != "" && root.text != "": VerticalLayout {
             alignment: center;
             Icon { d: root.icon; ink: root.ink; filled: root.icon-filled; size: root.icon-size; }
         }
+        // Only makes room for the icon below.
+        if root.text == "": Rectangle { width: root.icon-size; }
         if root.text != "": Label {
             text: root.text;
             color: root.ink;
@@ -216,6 +218,8 @@ export component Button inherits Press {
             font-weight: root.look == Look.primary || root.look == Look.solid-danger ? 600 : 400;
         }
     }
+    // Outside the layout, so it is centred also when the button is narrower than icon and padding.
+    if root.text == "": Icon { d: root.icon; ink: root.ink; filled: root.icon-filled; size: root.icon-size; }
 }
 
 export component Input inherits Rectangle {
