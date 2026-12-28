@@ -4,6 +4,7 @@
 mod backdrop;
 mod host;
 mod overlays;
+mod reach;
 mod sessions;
 mod shortcuts;
 mod when;
@@ -19,7 +20,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 use std::sync::mpsc::{Receiver, Sender};
 use std::time::Duration;
-use ui::{App, Form, Group, Item, MainWindow, Popup, Problem, Tokens};
+use ui::{App, Form, Group, Item, MainWindow, Popup, Problem, Reach, Tokens};
 use windows::Win32::Globalization::GetUserDefaultUILanguage;
 use windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
 use windows::core::w;
@@ -31,6 +32,10 @@ mod ui {
     slint::include_modules!();
 }
 
+const CHECK_EVERY: Duration = Duration::from_secs(30);
+/// How many connections the top of the home page shows.
+const MOST_USED: usize = 4;
+
 /// What the window shows. Lives on the UI thread.
 #[derive(Default)]
 struct State {
@@ -38,6 +43,8 @@ struct State {
     connections: Vec<Connection>,
     /// The connections with a saved login.
     logins: BTreeSet<i64>,
+    /// Whether the servers checked so far answered.
+    online: HashMap<reach::Server, bool>,
     settings: HashMap<String, String>,
     /// The connection in the editor, or `None` for a new one.
     editing: Option<i64>,
@@ -48,6 +55,7 @@ struct State {
     top: Rc<VecModel<Item>>,
     commands: Option<Sender<Command>>,
     replies: Option<Receiver<Reply>>,
+    checks: Option<Sender<Vec<reach::Server>>>,
 }
 
 thread_local! {
@@ -123,6 +131,7 @@ fn to_form(c: &Connection) -> Form {
         },
         fixed_size: slint::format!("{width} × {height}"),
         require_nla: c.require_nla,
+        share_drives: c.share_drives,
         remember: false,
     }
 }
@@ -149,6 +158,7 @@ fn from_form(form: &Form, id: Option<i64>) -> Result<Connection, InvalidConnecti
         resolution: (form.display == 2).then(fixed).flatten(),
         fullscreen: form.display == 1,
         require_nla: form.require_nla,
+        share_drives: form.share_drives,
         last_used: None,
     }
     .validated()
@@ -179,6 +189,53 @@ fn matches(c: &Connection, filter: &str, query: &str, now: i64) -> bool {
     in_filter && text.iter().any(|t| t.contains(&query))
 }
 
+/// The connections whose servers are checked: the most used, which come first, and all favourites.
+fn checked(connections: &[Connection]) -> impl Iterator<Item = &Connection> {
+    let all = connections.iter().enumerate();
+    all.filter(|(i, c)| *i < MOST_USED || c.favourite)
+        .map(|(_, c)| c)
+}
+
+fn reach_of(state: &State, c: &Connection) -> Reach {
+    match state.online.get(&(c.host.clone(), c.port)) {
+        None => Reach::Unknown,
+        Some(true) => Reach::Online,
+        Some(false) => Reach::Offline,
+    }
+}
+
+fn check_servers() {
+    STATE.with_borrow(|s| {
+        if let Some(checks) = &s.checks {
+            let servers: BTreeSet<_> = checked(&s.connections)
+                .map(|c| (c.host.clone(), c.port))
+                .collect();
+            // The checker lives as long as the app, so sending cannot fail.
+            let _ = checks.send(servers.into_iter().collect());
+        }
+    });
+}
+
+/// Updates only the circles that changed, so nothing else on the page is disturbed.
+fn show_reach(online: HashMap<reach::Server, bool>) {
+    STATE.with_borrow_mut(|s| s.online = online);
+    STATE.with_borrow(|s| {
+        let reach: HashMap<_, _> = (s.connections.iter())
+            .filter_map(|c| Some((c.id? as i32, reach_of(s, c))))
+            .collect();
+        for model in [&s.top, &s.rows] {
+            for (i, mut item) in model.iter().enumerate() {
+                if let Some(reach) = reach.get(&item.id)
+                    && item.reach != *reach
+                {
+                    item.reach = *reach;
+                    model.set_row_data(i, item);
+                }
+            }
+        }
+    });
+}
+
 /// Fills the home page and the sidebar.
 fn show_list(window: &MainWindow) {
     let app = window.global::<App>();
@@ -205,6 +262,7 @@ fn show_list(window: &MainWindow) {
             password_saved: c.id.is_some_and(|id| state.logins.contains(&id)),
             used: used(c),
             status: sessions::status_of(&state.sessions, c.id),
+            reach: reach_of(state, c),
         };
         let mut groups = BTreeMap::<&str, i32>::new();
         for c in all.iter().filter(|c| !c.group.is_empty()) {
@@ -225,7 +283,7 @@ fn show_list(window: &MainWindow) {
         app.set_count_all(all.len() as i32);
         app.set_count_favourites(count(&|c| c.favourite));
         app.set_count_recent(count(&|c| is_recent(c, now)));
-        set_rows(&state.top, all.iter().take(4).map(item).collect());
+        set_rows(&state.top, all.iter().take(MOST_USED).map(item).collect());
         let rows = all.iter().filter(|c| matches(c, &filter, &query, now));
         set_rows(&state.rows, rows.map(item).collect());
     });
@@ -299,6 +357,7 @@ fn handle(window: &MainWindow, reply: Reply) {
     app.set_password_saved(editing);
     apply_look(window);
     show_list(window);
+    check_servers();
     sessions::refresh_tabs(window);
     if saving && let Some(id) = stored {
         app.set_popup(Popup::None);
@@ -399,6 +458,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     STATE.with_borrow_mut(|s| {
         s.window = Some(window.as_weak());
         s.commands = Some(commands);
+        s.checks = Some(reach::start(|online| {
+            // Fails only while the app is closing.
+            let _ = slint::invoke_from_event_loop(move || show_reach(online));
+        }));
         app.set_rows(ModelRc::from(s.rows.clone()));
         app.set_top(ModelRc::from(s.top.clone()));
         app.set_tabs(ModelRc::from(s.sessions.model()));
@@ -475,6 +538,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         handle(&window, reply);
     }
     STATE.with_borrow_mut(|s| s.replies = Some(replies));
+    let recheck = slint::Timer::default();
+    recheck.start(slint::TimerMode::Repeated, CHECK_EVERY, || {
+        with_window(|w| {
+            if !w.window().is_minimized() {
+                check_servers();
+            }
+        });
+    });
     window.show()?;
     attach();
     slint::Timer::single_shot(Duration::from_millis(500), host::release_startup_memory);
@@ -500,6 +571,7 @@ mod tests {
             resolution: Some((1280, 720)),
             fullscreen: false,
             require_nla: false,
+            share_drives: true,
             last_used: None,
         }
     }

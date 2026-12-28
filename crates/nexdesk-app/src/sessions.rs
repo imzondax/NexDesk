@@ -273,6 +273,7 @@ fn start(window: &MainWindow, id: i64, generation: u64, connection: Connection, 
             password: login.password,
             resolution: connection.resolution,
             require_nla: connection.require_nla,
+            share_drives: connection.share_drives,
         };
         let on_event = move |event| {
             let _ = weak.upgrade_in_event_loop(move |window| match event {

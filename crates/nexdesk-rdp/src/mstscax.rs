@@ -292,6 +292,7 @@ fn connect(control: &IDispatch, target: Target) -> Result<()> {
     // With negotiation on, the control accepts a server that only offers TLS.
     put(&settings, "NegotiateSecurityLayer", !target.require_nla)?;
     put(&settings, "SmartSizing", true)?;
+    put(&settings, "RedirectDrives", target.share_drives)?;
     put_password(&settings, target.password)?;
     // Two first connects at once race inside the control and one fails with "class already exists".
     static CONNECT: Mutex<()> = Mutex::new(());

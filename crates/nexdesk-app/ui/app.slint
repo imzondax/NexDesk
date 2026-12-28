@@ -1,5 +1,5 @@
 // NexDesk, KG Tech
-import { Status } from "controls.slint";
+import { Reach, Status } from "controls.slint";
 
 export enum View { home, session, settings }
 export enum Popup { none, editor, forget, about, licences }
@@ -15,6 +15,7 @@ export struct Item {
     password-saved: bool,
     used: string,
     status: Status,
+    reach: Reach,
 }
 
 export struct Group { name: string, count: int }
@@ -44,6 +45,7 @@ export struct Form {
     display: int,
     fixed-size: string,
     require-nla: bool,
+    share-drives: bool,
     remember: bool,
 }
 

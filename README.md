@@ -22,6 +22,9 @@
 - **Quick switch.** Press Ctrl+Shift+Space and type a few letters of a name or host.
 - **Organised connections.** Favourites, groups, tags, search, and the ones you use most at the top.
 - **Remembered logins, if you want.** Passwords go in Windows Credential Manager, never in NexDesk's own files.
+- **See what is online.** A circle on favourites and the most used servers is green when remote desktop answers and
+  red when it does not. NexDesk checks every 30 seconds.
+- **Share your drives, if you want.** Each connection can give the server access to this computer's drives.
 - **English and Norwegian (bokmål).** NexDesk follows the language of Windows, and you can change it in Settings.
 - **Light and dark theme**, following Windows or chosen by you.
 
@@ -49,6 +52,8 @@ NexDesk needs 64-bit Windows 10 or 11. It has only been tested on Windows 11.
 - Windows' own dialog asks for your password. It is never typed into NexDesk or shown again.
 - Saved passwords are in Windows Credential Manager. The connection database holds no passwords.
 - Network Level Authentication is required by default, and Windows warns about certificates it cannot verify.
+- Drive sharing is off until you turn it on. While it is on, the server can read and change files on all your drives, so
+  use it only with servers you trust.
 - **Malware that runs as your Windows user could still read saved passwords.** This is true for every program that
   uses Credential Manager. Leave "Remember login" off for servers where that matters.
 

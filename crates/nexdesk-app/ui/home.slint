@@ -1,6 +1,6 @@
 // NexDesk, KG Tech
 import { Tokens, Icons } from "tokens.slint";
-import { Button, Chip, Divider, Dot, Heading, Icon, Input, Label, Look, Note, Page, Press, Status } from "controls.slint";
+import { Button, Chip, Divider, Dot, Heading, Icon, Input, Label, Look, Note, Page, Press, Reach, Status } from "controls.slint";
 import { App, Item } from "app.slint";
 
 component Card inherits Press {
@@ -17,7 +17,7 @@ component Card inherits Press {
         spacing: 12px;
         HorizontalLayout {
             spacing: 10px;
-            VerticalLayout { alignment: center; Dot { status: root.item.status; } }
+            VerticalLayout { alignment: center; Dot { status: root.item.status; reach: root.item.reach; } }
             Label { text: root.item.name; font-size: 15px; font-weight: 600; horizontal-stretch: 1; min-width: 0px; }
             if root.item.favourite: VerticalLayout {
                 alignment: center;
@@ -94,7 +94,7 @@ component Row inherits Rectangle {
                     }
                 }
                 Label { text: root.item.name; font-weight: 600; min-width: 0px; }
-                if root.item.status != Status.none: VerticalLayout { alignment: center; Dot { status: root.item.status; } }
+                if root.item.status != Status.none || root.item.reach != Reach.unknown: VerticalLayout { alignment: center; Dot { status: root.item.status; reach: root.item.reach; } }
                 Rectangle { horizontal-stretch: 1; }
             }
             Label { text: root.item.host; width: root.columns.host - 12px; font-family: Tokens.mono; font-size: 12.5px; }

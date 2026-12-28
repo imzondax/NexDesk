@@ -19,6 +19,8 @@ pub struct Connection {
     pub fullscreen: bool,
     /// Refuse servers without Network Level Authentication.
     pub require_nla: bool,
+    /// Let the server use this computer's drives.
+    pub share_drives: bool,
     /// Unix seconds. Filled in by storage from the usage history and ignored when saving.
     pub last_used: Option<i64>,
 }
@@ -38,6 +40,7 @@ impl Default for Connection {
             resolution: None,
             fullscreen: false,
             require_nla: true,
+            share_drives: false,
             last_used: None,
         }
     }

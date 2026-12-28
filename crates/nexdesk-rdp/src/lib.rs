@@ -17,6 +17,8 @@ pub struct Target {
     pub resolution: Option<(u16, u16)>,
     /// Refuse servers without Network Level Authentication.
     pub require_nla: bool,
+    /// Let the server read and change files on this computer's drives.
+    pub share_drives: bool,
 }
 
 /// Physical pixels, relative to the parent window.

@@ -201,6 +201,12 @@ msgstr "Ingen tilkoblinger ennå."
 msgid "Not connected"
 msgstr "Ikke tilkoblet"
 
+msgid "Not responding"
+msgstr "Svarer ikke"
+
+msgid "Online"
+msgstr "Tilgjengelig"
+
 msgid "Open sessions"
 msgstr "Åpne økter"
 
@@ -266,6 +272,12 @@ msgstr "Hurtigtaster"
 
 msgid "Show or hide sidebar"
 msgstr "Vis eller skjul sidepanel"
+
+msgid "Share this computer's drives"
+msgstr "Del stasjonene på denne maskinen"
+
+msgid "The server can read and change files on all your drives."
+msgstr "Serveren kan lese og endre filer på alle stasjonene dine."
 
 msgid "Sign in to {}"
 msgstr "Logg på {}"

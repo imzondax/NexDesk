@@ -52,6 +52,7 @@ fn parallel_sessions_start_nla_without_offering_anything_weaker() {
             password: Zeroizing::new("x".encode_utf16().collect()),
             resolution: None,
             require_nla: true,
+            share_drives: true,
         };
         let bounds = Bounds {
             x: 0,

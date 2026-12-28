@@ -3,6 +3,8 @@ import { Palette, ScrollView } from "std-widgets.slint";
 import { Tokens, Icons } from "tokens.slint";
 
 export enum Status { none, busy, retry, live, bad }
+// Whether a server answers. Only checked for favourites and the most used.
+export enum Reach { unknown, online, offline }
 
 // Where keyboard focus went, so that a scrolling page can follow it.
 global Reveal {
@@ -74,6 +76,8 @@ export component Heading inherits Text {
 // Status is shown by shape as well as colour.
 export component Dot inherits Rectangle {
     in property <Status> status;
+    // Shown while there is no session.
+    in property <Reach> reach;
     in property <length> size: 9px;
     property <angle> turn: Tokens.motion ? 360deg * mod(animation-tick(), 900ms) / 900ms : 0deg;
     width: size + 2px;
@@ -82,14 +86,19 @@ export component Dot inherits Rectangle {
     accessible-label: status == Status.live ? @tr("Connected")
         : status == Status.busy ? @tr("Connecting")
         : status == Status.retry ? @tr("Reconnecting")
-        : status == Status.bad ? @tr("Failed") : @tr("Not connected");
+        : status == Status.bad ? @tr("Failed")
+        : reach == Reach.online ? @tr("Online")
+        : reach == Reach.offline ? @tr("Not responding") : @tr("Not connected");
     if root.status == Status.none || root.status == Status.live: Rectangle {
         width: root.size;
         height: root.size;
         border-radius: self.width / 2;
         border-width: 2px;
-        border-color: root.status == Status.live ? Tokens.accent : Tokens.line-strong;
-        background: root.status == Status.live ? Tokens.accent : transparent;
+        property <color> ink: root.status == Status.live ? Tokens.accent
+            : root.reach == Reach.online ? Tokens.good
+            : root.reach == Reach.offline ? Tokens.bad : Tokens.line-strong;
+        border-color: self.ink;
+        background: root.status == Status.live || root.reach == Reach.online ? self.ink : transparent;
     }
     if root.status == Status.bad: Path {
         viewbox-width: 10;

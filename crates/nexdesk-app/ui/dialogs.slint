@@ -118,6 +118,18 @@ export component Editor inherits Dialog {
                 spacing: 12px;
                 VerticalLayout {
                     horizontal-stretch: 1;
+                    Label { text: @tr("Share this computer's drives"); font-weight: 600; }
+                    Note { text: @tr("The server can read and change files on all your drives."); }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Switch { label: @tr("Share this computer's drives"); checked <=> App.form.share-drives; }
+                }
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
                     Label { text: @tr("Require Network Level Authentication"); font-weight: 600; }
                     Note { text: @tr("Signs you in before the remote desktop loads."); }
                 }
