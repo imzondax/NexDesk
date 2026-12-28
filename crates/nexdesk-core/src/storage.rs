@@ -1,11 +1,11 @@
 // NexDesk, KG Tech
-use crate::model::{Connection, InvalidConnection, parse_tags};
+use crate::model::{Connection, InvalidConnection, Kind, parse_tags};
 use rusqlite::{Connection as Db, params};
 use std::collections::HashMap;
 use std::path::Path;
 use thiserror::Error;
 
-const SCHEMA_VERSION: i64 = 4;
+const SCHEMA_VERSION: i64 = 5;
 const DAY: i64 = 86_400;
 /// A use counts half as much after this many days.
 const HALF_LIFE_DAYS: f64 = 14.0;
@@ -85,6 +85,12 @@ impl Storage {
                 "ALTER TABLE connection ADD COLUMN share_clipboard INTEGER NOT NULL DEFAULT 1;",
             )?;
         }
+        if version < 5 {
+            tx.execute_batch(
+                "ALTER TABLE connection ADD COLUMN kind TEXT NOT NULL DEFAULT 'rdp';
+                ALTER TABLE connection ADD COLUMN key_file TEXT NOT NULL DEFAULT '';",
+            )?;
+        }
         tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         tx.commit()?;
         Ok(Self { db })
@@ -110,11 +116,16 @@ impl Storage {
             c.fullscreen,
             c.require_nla,
             c.share_drives,
-            c.share_clipboard
+            c.share_clipboard,
+            match c.kind {
+                Kind::Rdp => "rdp",
+                Kind::Ssh => "ssh",
+            },
+            c.key_file
         ];
         let Some(id) = c.id else {
             self.db.execute(
-                "INSERT INTO connection VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)",
+                "INSERT INTO connection VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17)",
                 values,
             )?;
             return Ok(self.db.last_insert_rowid());
@@ -122,7 +133,7 @@ impl Storage {
         let changed = self.db.execute(
             "UPDATE connection SET name=?2, host=?3, port=?4, username=?5, domain=?6, grp=?7,
              tags=?8, favourite=?9, width=?10, height=?11, fullscreen=?12, require_nla=?13,
-             share_drives=?14, share_clipboard=?15 WHERE id=?1",
+             share_drives=?14, share_clipboard=?15, kind=?16, key_file=?17 WHERE id=?1",
             values,
         )?;
         if changed == 0 {
@@ -175,7 +186,7 @@ impl Storage {
 
         let mut query = self.db.prepare(
             "SELECT id, name, host, port, username, domain, grp, tags, favourite, width, height,
-             fullscreen, require_nla, share_drives, share_clipboard,
+             fullscreen, require_nla, share_drives, share_clipboard, kind, key_file,
              (SELECT max(used_at) FROM usage WHERE connection_id = id) FROM connection",
         )?;
         let mut all = query
@@ -195,7 +206,12 @@ impl Storage {
                     require_nla: r.get(12)?,
                     share_drives: r.get(13)?,
                     share_clipboard: r.get(14)?,
-                    last_used: r.get(15)?,
+                    kind: match r.get_ref(15)?.as_str()? {
+                        "ssh" => Kind::Ssh,
+                        _ => Kind::Rdp,
+                    },
+                    key_file: r.get(16)?,
+                    last_used: r.get(17)?,
                 })
             })?
             .collect::<Result<Vec<_>, _>>()?;
@@ -236,6 +252,7 @@ mod tests {
         let s = storage();
         let mut c = Connection {
             id: None,
+            kind: Kind::Ssh,
             name: "Blåbær".into(),
             host: "10.0.0.5".into(),
             port: 3390,
@@ -249,6 +266,7 @@ mod tests {
             require_nla: false,
             share_drives: true,
             share_clipboard: false,
+            key_file: "~/.ssh/id".into(),
             last_used: None,
         };
         c.id = Some(s.save(c.clone()).unwrap());
@@ -328,6 +346,7 @@ mod tests {
             (old.id, old.name.as_str(), old.last_used),
             (Some(7), "old", Some(1_799_999_999))
         );
+        assert!(old.kind == Kind::Rdp && old.key_file.is_empty());
         assert!(old.require_nla && !old.fullscreen && !old.share_drives && old.share_clipboard);
     }
 

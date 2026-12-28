@@ -27,3 +27,12 @@ Signing in can take over a session that is already open on that server.
 16. [ ] Turn on "Share this computer's drives" and connect. The drives are listed in File Explorer on the server.
 17. [ ] In full screen, only NexDesk's own bar is at the top, and nothing from the window behind shows.
 18. [ ] With an older version installed, NexDesk asks to update. Choose Update: it closes, installs and opens as the new version.
+
+## SSH
+
+19. [ ] Connect to a real Linux server. NexDesk shows a fingerprint, the same as `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on the server.
+20. [ ] Run `htop`, `vim` and `less`. Colours, frames, arrow keys and resizing work, and the wheel scrolls in `less`.
+21. [ ] Type å, @, ~ and Ctrl+C. Drag over text and press Ctrl+C: it is copied. Ctrl+V pastes.
+22. [ ] Sign in with a key file that has a password. Windows asks for it, and "remember me" stops it from asking again.
+23. [ ] Connect to a server that asks for a one-time code after the password. Windows shows the question.
+24. [ ] Move the window to a monitor with another scale. The text changes size and stays sharp.

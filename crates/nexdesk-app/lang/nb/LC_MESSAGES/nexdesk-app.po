@@ -333,6 +333,9 @@ msgstr "Versjon {}"
 msgid "Windows asks for the password when you save."
 msgstr "Windows spør etter passordet når du lagrer."
 
+msgid "The server does not accept passwords. Edit the connection and choose a key file. Your other sessions are not affected."
+msgstr "Serveren godtar ikke passord. Rediger tilkoblingen og velg en nøkkelfil. De andre øktene dine er ikke berørt."
+
 msgid "Wrong user name or password. Your other sessions are not affected."
 msgstr "Feil brukernavn eller passord. De andre øktene dine er ikke berørt."
 
@@ -392,3 +395,90 @@ msgstr "Oppdateringen kunne ikke lastes ned. Prøv igjen senere."
 
 msgid "Later"
 msgstr "Senere"
+
+msgid "Password for the key {}"
+msgstr "Passordet til nøkkelen {}"
+
+msgid "Type"
+msgstr "Type"
+
+msgid "Address"
+msgstr "Adresse"
+
+msgid "Remote desktop"
+msgstr "Fjernskrivebord"
+
+msgid "Known server"
+msgstr "Kjent server"
+
+msgid "Windows’ OpenSSH client is missing or too old. NexDesk needs version 8.4 or newer. Add it in Windows Settings, under Optional features."
+msgstr "OpenSSH-klienten i Windows mangler eller er for gammel. NexDesk trenger versjon 8.4 eller nyere. Legg den til i Windows-innstillingene, under Valgfrie funksjoner."
+
+msgid "The server did not accept the key or the user name, or the key’s password was wrong. Your other sessions are not affected."
+msgstr "Serveren godtok ikke nøkkelen eller brukernavnet, eller passordet til nøkkelen var feil. De andre øktene dine er ikke berørt."
+
+msgid "The connection was lost. Your other sessions are not affected."
+msgstr "Forbindelsen ble brutt. De andre øktene dine er ikke berørt."
+
+msgid "Enter the user name for this server."
+msgstr "Skriv inn brukernavnet på denne serveren."
+
+msgid "Saved in Windows Credential Manager on this computer. Leave it empty to be asked when you connect."
+msgstr "Lagres i Windows Legitimasjonsbehandling på denne maskinen. La feltet stå tomt for å bli spurt når du kobler til."
+
+msgid "Sign in with"
+msgstr "Logg på med"
+
+msgid "Password"
+msgstr "Passord"
+
+msgid "Key file"
+msgstr "Nøkkelfil"
+
+msgid "Private key"
+msgstr "Privat nøkkel"
+
+msgid "Choose the file with your private key."
+msgstr "Velg filen med den private nøkkelen din."
+
+msgid "Browse"
+msgstr "Bla gjennom"
+
+msgid "NexDesk only saves where the file is, never what is in it."
+msgstr "NexDesk lagrer bare hvor filen ligger, aldri innholdet."
+
+msgid "Do you trust this server?"
+msgstr "Stoler du på denne serveren?"
+
+msgid "You have not connected to {} before. Compare the fingerprint with the one you got from whoever runs the server."
+msgstr "Du har ikke koblet til {} før. Sammenlign fingeravtrykket med det du har fått fra den som driver serveren."
+
+msgid "Fingerprint ({})"
+msgstr "Fingeravtrykk ({})"
+
+msgid "NexDesk remembers the answer and tells you if the key changes."
+msgstr "NexDesk husker svaret og sier fra hvis nøkkelen endrer seg."
+
+msgid "Copy fingerprint"
+msgstr "Kopier fingeravtrykk"
+
+msgid "Trust and connect"
+msgstr "Stol på og koble til"
+
+msgid "The key of {} has changed"
+msgstr "Nøkkelen til {} er endret"
+
+msgid "NexDesk did not connect. The server may have been installed again, but someone may also be pretending to be it. Ask whoever runs the server before you go on."
+msgstr "NexDesk koblet ikke til. Serveren kan være installert på nytt, men noen kan også utgi seg for å være den. Spør den som driver serveren før du går videre."
+
+msgid "The key you trusted"
+msgstr "Nøkkelen du stolte på"
+
+msgid "The key the server shows now ({})"
+msgstr "Nøkkelen serveren viser nå ({})"
+
+msgid "Replace the key"
+msgstr "Erstatt nøkkelen"
+
+msgid "Trust the new key"
+msgstr "Stol på den nye nøkkelen"

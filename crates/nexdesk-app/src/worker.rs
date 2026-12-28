@@ -1,7 +1,7 @@
 // NexDesk, KG Tech
 //! Runs storage and credential work on one thread, so the UI never waits for it.
 use nexdesk_core::{Connection, Storage, StorageError};
-use nexdesk_credentials::{CredentialError, CredentialStore, WindowsStore};
+use nexdesk_credentials::{Credential, CredentialError, CredentialStore, WindowsStore};
 use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -10,7 +10,8 @@ use thiserror::Error;
 
 pub enum Command {
     Load,
-    Save(Connection),
+    /// With the login to save for it, if the user typed one.
+    Save(Box<Connection>, Option<Credential>),
     Delete(i64),
     /// The user connected, with what went wrong while saving the login, if anything.
     Used(i64, Option<CredentialError>),
@@ -44,6 +45,11 @@ pub enum WorkerError {
     Credential(#[from] CredentialError),
 }
 
+/// The servers' keys that the user trusts, in the format of ssh.exe.
+pub fn known_hosts() -> Result<PathBuf, StorageError> {
+    Ok(database_path()?.with_file_name("known_hosts"))
+}
+
 fn database_path() -> Result<PathBuf, StorageError> {
     let folder = std::env::var_os("LOCALAPPDATA").ok_or_else(|| {
         std::io::Error::new(std::io::ErrorKind::NotFound, "LOCALAPPDATA is not set")
@@ -58,9 +64,15 @@ fn database_path() -> Result<PathBuf, StorageError> {
 pub fn remove_data() -> Result<(), WorkerError> {
     WindowsStore::default().delete_all()?;
     let database = database_path()?;
-    for suffix in ["", "-journal", "-wal", "-shm"] {
-        let mut file = database.clone().into_os_string();
-        file.push(suffix);
+    let names = [
+        "nexdesk.db",
+        "nexdesk.db-journal",
+        "nexdesk.db-wal",
+        "nexdesk.db-shm",
+        "known_hosts",
+        "known_hosts.old",
+    ];
+    for file in names.map(|name| database.with_file_name(name)) {
         match std::fs::remove_file(file) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
                 return Err(StorageError::from(e).into());
@@ -81,6 +93,11 @@ pub fn now() -> i64 {
         .map_or(0, |d| d.as_secs() as i64)
 }
 
+fn server_and_user(c: &Connection) -> impl PartialEq + '_ {
+    let user = (&c.username, &c.domain, &c.key_file);
+    (c.kind, &c.host, c.port, user)
+}
+
 fn run(
     command: Command,
     storage: &Storage,
@@ -90,20 +107,21 @@ fn run(
     let (mut stored, mut problem) = (None, None);
     match command {
         Command::Load => {}
-        Command::Save(new) => {
+        Command::Save(new, login) => {
             let old = storage
                 .ranked(now)?
                 .into_iter()
                 .find(|c| c.id.is_some() && c.id == new.id);
             // A password must never go to another server or user than it was saved for.
             if let Some(old) = old
-                && (&old.host, old.port, &old.username, &old.domain)
-                    != (&new.host, new.port, &new.username, &new.domain)
+                && server_and_user(&old) != server_and_user(&new)
                 && let Some(id) = old.id
             {
                 logins.delete(id)?;
             }
-            stored = Some(storage.save(new)?);
+            let id = storage.save(*new)?;
+            stored = Some(id);
+            problem = login.and_then(|login| logins.save(id, &login).err());
         }
         Command::Delete(id) => {
             // The password goes first: if that fails, the connection stays and can be deleted again.
@@ -168,7 +186,6 @@ pub fn start(replied: impl Fn() + Send + 'static) -> (Sender<Command>, Receiver<
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nexdesk_credentials::Credential;
     use std::cell::RefCell;
     use std::path::Path;
 
@@ -262,10 +279,10 @@ mod tests {
             name: "new name".into(),
             ..connection(Some(1), "srv")
         };
-        run(Command::Save(renamed), &storage, &logins, 0).unwrap();
+        run(Command::Save(renamed.into(), None), &storage, &logins, 0).unwrap();
         assert!(logins.read(1).unwrap().is_some());
         run(
-            Command::Save(connection(Some(1), "other")),
+            Command::Save(connection(Some(1), "other").into(), None),
             &storage,
             &logins,
             0,
@@ -273,6 +290,24 @@ mod tests {
         .unwrap();
         assert!(logins.read(1).unwrap().is_none());
         assert!(logins.read(2).unwrap().is_some());
+    }
+
+    #[test]
+    fn a_typed_login_is_saved_with_its_connection() {
+        let (storage, logins) = setup();
+        let login = || {
+            Some(Credential {
+                username: "ola".into(),
+                password: Default::default(),
+            })
+        };
+        // A new connection, and one that loses its old login because the server changed.
+        for (id, stored) in [(None, 3), (Some(1), 1)] {
+            let save = Command::Save(connection(id, "new").into(), login());
+            let reply = run(save, &storage, &logins, 0).unwrap();
+            assert!(matches!(reply, Reply::Loaded(l) if l.stored == Some(stored)));
+            assert!(logins.read(stored).unwrap().is_some());
+        }
     }
 
     #[test]

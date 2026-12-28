@@ -11,7 +11,8 @@ mod update;
 mod when;
 mod worker;
 
-use nexdesk_core::{Connection, InvalidConnection, parse_tags};
+use nexdesk_core::{Connection, InvalidConnection, Kind, parse_tags};
+use nexdesk_credentials::Credential;
 use sessions::Sessions;
 use shortcuts::Shortcut;
 use slint::language::ColorScheme;
@@ -23,9 +24,13 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::time::Duration;
 use ui::{App, Form, Group, Item, MainWindow, Popup, Problem, Reach, Tokens, Update, View};
 use windows::Win32::Globalization::GetUserDefaultUILanguage;
+use windows::Win32::System::LibraryLoader::{
+    LOAD_LIBRARY_SEARCH_DEFAULT_DIRS, SetDefaultDllDirectories,
+};
 use windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
 use windows::core::w;
 use worker::{Command, Loaded, Reply};
+use zeroize::Zeroizing;
 
 // Generated code is not held to our lint rules.
 #[allow(clippy::unwrap_used, clippy::undocumented_unsafe_blocks)]
@@ -104,7 +109,7 @@ fn set_rows<T: Clone + 'static>(model: &VecModel<T>, rows: Vec<T>) {
 }
 
 fn address(c: &Connection) -> String {
-    if c.port == 3389 {
+    if c.port == c.kind.default_port() {
         c.host.clone()
     } else {
         format!("{}:{}", c.host, c.port)
@@ -122,6 +127,9 @@ fn full_username(c: &Connection) -> String {
 fn to_form(c: &Connection) -> Form {
     let (width, height) = c.resolution.unwrap_or((1920, 1080));
     Form {
+        ssh: c.kind == Kind::Ssh,
+        with_key: !c.key_file.is_empty(),
+        key_file: c.key_file.as_str().into(),
         name: c.name.as_str().into(),
         host: c.host.as_str().into(),
         port: slint::format!("{}", c.port),
@@ -148,8 +156,18 @@ fn from_form(form: &Form, id: Option<i64>) -> Result<Connection, InvalidConnecti
         let (width, height) = form.fixed_size.split_once(" × ")?;
         Some((width.parse().ok()?, height.parse().ok()?))
     };
+    // Fields that the editor does not show for this type must not have a hidden effect.
+    let shown = |text: &SharedString, shown: bool| match shown {
+        true => text.to_string(),
+        false => String::new(),
+    };
+    if form.ssh && form.with_key && form.key_file.trim().is_empty() {
+        return Err(InvalidConnection::KeyFile);
+    }
     Connection {
         id,
+        kind: if form.ssh { Kind::Ssh } else { Kind::Rdp },
+        key_file: shown(&form.key_file, form.ssh && form.with_key),
         name: form.name.to_string(),
         host: form.host.to_string(),
         port: form
@@ -158,12 +176,12 @@ fn from_form(form: &Form, id: Option<i64>) -> Result<Connection, InvalidConnecti
             .parse()
             .map_err(|_| InvalidConnection::Port)?,
         username: form.username.to_string(),
-        domain: form.domain.to_string(),
+        domain: shown(&form.domain, !form.ssh),
         group: form.group.to_string(),
         tags: parse_tags(&form.tags),
         favourite: form.favourite,
-        resolution: (form.display == 2).then(fixed).flatten(),
-        fullscreen: form.display == 1,
+        resolution: (form.display == 2 && !form.ssh).then(fixed).flatten(),
+        fullscreen: form.display == 1 && !form.ssh,
         require_nla: form.require_nla,
         share_drives: form.share_drives,
         share_clipboard: form.share_clipboard,
@@ -333,7 +351,7 @@ fn show_list(window: &MainWindow) {
             name: c.name.as_str().into(),
             host: address(c).into(),
             username: full_username(c).into(),
-            tags: strings(c.tags.iter()),
+            ssh: c.kind == Kind::Ssh,
             favourite: c.favourite,
             password_saved: c.id.is_some_and(|id| state.logins.contains(&id)),
             used: used(c),
@@ -398,13 +416,22 @@ fn save(window: &MainWindow) {
     if saving {
         return; // A second click would save a new connection twice.
     }
-    let problem = match from_form(&app.get_form(), id) {
+    let (form, password) = (app.get_form(), app.get_password());
+    let typed = form.ssh && !form.with_key && !app.get_password_saved() && !password.is_empty();
+    let problem = match from_form(&form, id) {
+        Ok(c) if typed && c.username.is_empty() => Problem::Username,
         Ok(connection) => {
             STATE.with_borrow_mut(|s| s.saving = true);
-            send(Command::Save(connection));
+            let login = typed.then(|| Credential {
+                username: connection.username.clone(),
+                password: Zeroizing::new(password.encode_utf16().collect()),
+            });
+            send(Command::Save(connection.into(), login));
             Problem::None
         }
         Err(InvalidConnection::Port) => Problem::Port,
+        Err(InvalidConnection::Username) => Problem::Username,
+        Err(InvalidConnection::KeyFile) => Problem::KeyFile,
         // The editor only offers sizes that are valid.
         Err(InvalidConnection::Host | InvalidConnection::Resolution) => Problem::Host,
     };
@@ -442,7 +469,8 @@ fn handle(window: &MainWindow, reply: Reply) {
     sessions::refresh_tabs(window);
     if saving && let Some(id) = stored {
         app.set_popup(Popup::None);
-        if app.get_form().remember {
+        let form = app.get_form();
+        if form.remember && !form.ssh {
             sessions::save_login(window, id);
         }
     }
@@ -522,6 +550,13 @@ fn attach() {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // ssh.exe runs NexDesk like this to ask for a password. First, before anything that takes time.
+    if let Some(answered) = nexdesk_rdp::askpass() {
+        std::process::exit(i32::from(!answered));
+    }
+    // A library that lies in one of the folders in PATH must not run inside NexDesk.
+    // SAFETY: a plain value. Failure leaves the usual search.
+    let _ = unsafe { SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS) };
     // The uninstaller runs this when the user chooses to delete everything.
     if std::env::args().nth(1).as_deref() == Some("--remove-data") {
         return Ok(worker::remove_data()?);
@@ -568,7 +603,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             Some(c)
         });
         if let Some(connection) = found {
-            send(Command::Save(connection));
+            send(Command::Save(connection.into(), None));
         }
     });
     app.on_edit(|id| with_window(|w| edit(w, Some(id.into()))));
@@ -592,6 +627,33 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if let Some(id) = STATE.with_borrow(|s| s.editing) {
             send(Command::ForgetPassword(id));
         }
+    });
+    app.on_browse_key(|| {
+        let owner = host::handle();
+        std::thread::spawn(move || {
+            let Some(file) = host::pick_key_file(owner) else {
+                return;
+            };
+            // Fails only while the app is closing.
+            let _ = slint::invoke_from_event_loop(move || {
+                with_window(|w| {
+                    let app = w.global::<App>();
+                    let key_file = file.into();
+                    app.set_form(Form {
+                        key_file,
+                        ..app.get_form()
+                    });
+                });
+            });
+        });
+    });
+    app.on_answer(|yes| with_window(|w| sessions::answer(w, yes)));
+    app.on_popup_closed(|| {
+        with_window(|w| {
+            // shortcut: Slint's own copies of the text are freed but not zeroed, needs a native field.
+            w.global::<App>().set_password(SharedString::default());
+            sessions::show_question(w);
+        });
     });
     app.on_forget_all(|| send(Command::ForgetAll));
     app.on_set(|key, value| {
@@ -648,6 +710,8 @@ mod tests {
     fn example() -> Connection {
         Connection {
             id: Some(7),
+            kind: Kind::Rdp,
+            key_file: String::new(),
             name: "Test".into(),
             host: "srv".into(),
             port: 3390,
@@ -672,6 +736,14 @@ mod tests {
         let c = Connection {
             resolution: None,
             fullscreen: true,
+            ..example()
+        };
+        assert_eq!(from_form(&to_form(&c), Some(7)), Ok(c));
+        let c = Connection {
+            kind: Kind::Ssh,
+            key_file: "C:\\k".into(),
+            domain: String::new(),
+            resolution: None,
             ..example()
         };
         assert_eq!(from_form(&to_form(&c), Some(7)), Ok(c));

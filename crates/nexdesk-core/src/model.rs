@@ -1,10 +1,27 @@
 // NexDesk, KG Tech
 use thiserror::Error;
 
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Kind {
+    #[default]
+    Rdp,
+    Ssh,
+}
+
+impl Kind {
+    pub fn default_port(self) -> u16 {
+        match self {
+            Self::Rdp => 3389,
+            Self::Ssh => 22,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Connection {
     /// `None` until the connection is saved. Never reused, because saved passwords refer to it.
     pub id: Option<i64>,
+    pub kind: Kind,
     pub name: String,
     pub host: String,
     pub port: u16,
@@ -23,6 +40,8 @@ pub struct Connection {
     pub share_drives: bool,
     /// Let the server read and set this computer's clipboard.
     pub share_clipboard: bool,
+    /// SSH: the file with the private key. Empty signs in with a password.
+    pub key_file: String,
     /// Unix seconds. Filled in by storage from the usage history and ignored when saving.
     pub last_used: Option<i64>,
 }
@@ -31,9 +50,10 @@ impl Default for Connection {
     fn default() -> Self {
         Self {
             id: None,
+            kind: Kind::Rdp,
             name: String::new(),
             host: String::new(),
-            port: 3389,
+            port: Kind::Rdp.default_port(),
             username: String::new(),
             domain: String::new(),
             group: String::new(),
@@ -44,6 +64,7 @@ impl Default for Connection {
             require_nla: true,
             share_drives: false,
             share_clipboard: true,
+            key_file: String::new(),
             last_used: None,
         }
     }
@@ -53,6 +74,10 @@ impl Default for Connection {
 pub enum InvalidConnection {
     #[error("the host is empty or not a host name or address")]
     Host,
+    #[error("signing in with a key needs a user name")]
+    Username,
+    #[error("the key file is missing")]
+    KeyFile,
     #[error("the port must be 1 to 65535")]
     Port,
     #[error("the resolution must be 200 to 8192 pixels each way")]
@@ -68,6 +93,7 @@ impl Connection {
             &mut self.username,
             &mut self.domain,
             &mut self.group,
+            &mut self.key_file,
         ] {
             *field = field.trim().to_owned();
         }
@@ -75,6 +101,14 @@ impl Connection {
         let colons = self.host.matches(':').count();
         if self.host.is_empty() || self.host.contains(char::is_whitespace) || colons == 1 {
             return Err(InvalidConnection::Host);
+        }
+        // ssh.exe would read these as an option, or as a user name or address of its own.
+        let ssh = self.kind == Kind::Ssh;
+        if ssh && (self.host.starts_with('-') || self.host.contains(['@', '/', '"'])) {
+            return Err(InvalidConnection::Host);
+        }
+        if ssh && !self.key_file.is_empty() && self.username.is_empty() {
+            return Err(InvalidConnection::Username);
         }
         if self.port == 0 {
             return Err(InvalidConnection::Port);
@@ -142,6 +176,21 @@ mod tests {
             ..with_host("a")
         };
         assert_eq!(c.validated(), Err(InvalidConnection::Resolution));
+    }
+
+    #[test]
+    fn ssh_rejects_what_ssh_exe_would_misread() {
+        let ssh = |host: &str| Connection {
+            kind: Kind::Ssh,
+            ..with_host(host)
+        };
+        for host in ["-oProxyCommand=calc", "root@srv", "ssh://srv"] {
+            assert_eq!(ssh(host).validated(), Err(InvalidConnection::Host));
+        }
+        let mut c = ssh("srv");
+        assert!(c.clone().validated().is_ok());
+        c.key_file = "id".into();
+        assert_eq!(c.validated(), Err(InvalidConnection::Username));
     }
 
     #[test]

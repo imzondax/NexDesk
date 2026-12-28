@@ -1,8 +1,11 @@
 // NexDesk, KG Tech
-//! RDP sessions as native child windows, behind an engine-neutral interface.
+//! RDP and SSH sessions as native child windows, behind an engine-neutral interface.
 mod mstscax;
+mod ssh;
+mod terminal;
 
 pub use mstscax::MstscaxEngine;
+pub use ssh::{Ask, Question, SshTarget, askpass, open_ssh};
 use zeroize::Zeroizing;
 
 /// Deliberately has no `Debug`, so a password cannot end up in a log by accident.
@@ -32,12 +35,18 @@ pub struct Bounds {
     pub height: i32,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Failure {
     /// The server rejected the user name or password.
     pub bad_login: bool,
+    /// The password that was used is wrong, so it must not be sent again.
+    pub wrong_password: bool,
+    /// The server does not accept any password.
+    pub no_password: bool,
     /// The server did not answer at all.
     pub unreachable: bool,
+    /// Windows' SSH client is missing or too old.
+    pub no_ssh: bool,
     pub text: String,
 }
 

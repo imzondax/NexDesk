@@ -9,11 +9,14 @@ use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegG
 use windows::Win32::System::Threading::{
     CreateMutexW, GetCurrentProcess, SetProcessWorkingSetSize,
 };
+use windows::Win32::UI::Controls::Dialogs::{
+    GetOpenFileNameW, OFN_FILEMUSTEXIST, OFN_HIDEREADONLY, OFN_NOCHANGEDIR, OPENFILENAMEW,
+};
 use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetActiveWindow, GetFocus, SetFocus};
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::*;
-use windows::core::{BOOL, PCWSTR, w};
+use windows::core::{BOOL, HSTRING, PCWSTR, PWSTR, w};
 
 #[derive(Default)]
 struct Host {
@@ -175,6 +178,28 @@ pub fn already_running() -> bool {
         }
     }
     true
+}
+
+/// Lets the user choose a private key. Blocks until the dialog closes.
+pub fn pick_key_file(owner: isize) -> Option<String> {
+    let mut path = [0; 1024];
+    let folder = std::env::home_dir()
+        .map(|h| h.join(".ssh"))
+        .unwrap_or_default();
+    let folder = HSTRING::from(folder.as_path());
+    let mut dialog = OPENFILENAMEW {
+        lStructSize: size_of::<OPENFILENAMEW>() as u32,
+        hwndOwner: HWND(owner as *mut _),
+        lpstrFile: PWSTR(path.as_mut_ptr()),
+        nMaxFile: path.len() as u32,
+        lpstrInitialDir: PCWSTR(folder.as_ptr()),
+        Flags: OFN_FILEMUSTEXIST | OFN_HIDEREADONLY | OFN_NOCHANGEDIR,
+        ..Default::default()
+    };
+    // SAFETY: every pointer is to a local that outlives the call, and the size is the buffer's own.
+    let chosen = unsafe { GetOpenFileNameW(&mut dialog) }.as_bool();
+    let length = path.iter().position(|c| *c == 0)?;
+    chosen.then(|| String::from_utf16_lossy(&path[..length]))
 }
 
 pub fn activate() {

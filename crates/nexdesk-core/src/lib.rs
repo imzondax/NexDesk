@@ -4,6 +4,6 @@ mod model;
 mod search;
 mod storage;
 
-pub use model::{Connection, InvalidConnection, parse_tags};
+pub use model::{Connection, InvalidConnection, Kind, parse_tags};
 pub use search::fuzzy;
 pub use storage::{Storage, StorageError};

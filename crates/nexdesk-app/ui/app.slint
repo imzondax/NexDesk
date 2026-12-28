@@ -2,16 +2,16 @@
 import { Reach, Status } from "controls.slint";
 
 export enum View { home, session, settings }
-export enum Popup { none, editor, forget, about, licences, update }
+export enum Popup { none, editor, forget, about, licences, update, new-server, changed-key }
 export enum Update { unknown, checking, newest, available, downloading, failed }
-export enum Problem { none, host, port }
+export enum Problem { none, host, username, key-file, port }
 
 export struct Item {
     id: int,
     name: string,
     host: string,
     username: string,
-    tags: [string],
+    ssh: bool,
     favourite: bool,
     password-saved: bool,
     used: string,
@@ -25,15 +25,26 @@ export struct Session {
     id: int,
     name: string,
     host: string,
+    ssh: bool,
+    // Signs in with a key file.
+    with-key: bool,
+    // Windows' SSH client is missing or too old.
+    no-ssh: bool,
     status: Status,
     verified: bool,
     bad-login: bool,
+    // The server does not accept passwords.
+    no-password: bool,
     // The port that did not answer, or 0 for any other problem.
     silent-port: int,
     error: string,
 }
 
 export struct Form {
+    ssh: bool,
+    // Signs in with the key file instead of a password.
+    with-key: bool,
+    key-file: string,
     name: string,
     host: string,
     port: string,
@@ -78,6 +89,8 @@ export global App {
     in property <Session> current;
 
     in-out property <Form> form;
+    // Typed in the editor and not saved yet. A saved password never comes back here.
+    in-out property <string> password;
     in property <bool> is-saved;
     in property <bool> password-saved;
     in property <Problem> problem;
@@ -96,6 +109,7 @@ export global App {
     callback star(int);
     callback edit(int);
     callback new-connection();
+    callback browse-key();
     callback save();
     callback delete();
     callback replace-password();
@@ -111,6 +125,13 @@ export global App {
     callback toggle-full();
     callback open-palette();
     callback area-changed();
+    callback popup-closed();
+
+    // What a server's key looks like, while the user decides whether to trust it.
+    in property <string> key-kind;
+    in property <string> old-key;
+    in property <string> new-key;
+    callback answer(bool);
 
     callback minimise();
     callback maximise();
@@ -118,6 +139,7 @@ export global App {
 
     // Text that the Rust code needs in the chosen language.
     pure public function sign-in-text(host: string) -> string { return @tr("Sign in to {}", host); }
+    pure public function key-text(file: string) -> string { return @tr("Password for the key {}", file); }
     pure public function today(time: string) -> string { return @tr("Today {}", time); }
     pure public function yesterday() -> string { return @tr("Yesterday"); }
     pure public function never() -> string { return @tr("Never"); }

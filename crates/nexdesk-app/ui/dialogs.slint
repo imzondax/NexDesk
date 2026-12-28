@@ -31,6 +31,22 @@ export component Editor inherits Dialog {
             spacing: 18px;
             alignment: start;
             if App.storage-error != "": Note { text: @tr("Could not read or save: {}", App.storage-error); color: Tokens.bad; }
+            VerticalLayout {
+                spacing: 6px;
+                Label { text: @tr("Type"); font-size: 13px; font-weight: 600; }
+                HorizontalLayout {
+                    alignment: start;
+                    Segments {
+                        labels: [@tr("Remote desktop"), "SSH"];
+                        current: App.form.ssh ? 1 : 0;
+                        picked(i) => {
+                            App.form.ssh = i == 1;
+                            // Only the port that belongs to the other type.
+                            if (App.form.port == (i == 1 ? "3389" : "22")) { App.form.port = i == 1 ? "22" : "3389"; }
+                        }
+                    }
+                }
+            }
             HorizontalLayout {
                 spacing: 16px;
                 Field { label: @tr("Name"); text <=> App.form.name; placeholder: App.form.host; horizontal-stretch: 3; }
@@ -56,10 +72,49 @@ export component Editor inherits Dialog {
             }
             HorizontalLayout {
                 spacing: 16px;
-                Field { label: @tr("Username"); text <=> App.form.username; }
-                Field { label: @tr("Domain"); text <=> App.form.domain; }
+                Field {
+                    label: @tr("Username");
+                    text <=> App.form.username;
+                    problem: App.problem == Problem.username ? @tr("Enter the user name for this server.") : "";
+                }
+                if !App.form.ssh: Field { label: @tr("Domain"); text <=> App.form.domain; }
             }
-            Rectangle {
+            if App.form.ssh: VerticalLayout {
+                spacing: 6px;
+                Label { text: @tr("Sign in with"); font-size: 13px; font-weight: 600; }
+                HorizontalLayout {
+                    alignment: start;
+                    Segments {
+                        labels: [@tr("Password"), @tr("Key file")];
+                        current: App.form.with-key ? 1 : 0;
+                        picked(i) => { App.form.with-key = i == 1; }
+                    }
+                }
+            }
+            if App.form.ssh && App.form.with-key: VerticalLayout {
+                spacing: 8px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    Field {
+                        label: @tr("Private key");
+                        text <=> App.form.key-file;
+                        mono: true;
+                        problem: App.problem == Problem.key-file ? @tr("Choose the file with your private key.") : "";
+                    }
+                    VerticalLayout {
+                        alignment: start;
+                        padding-top: 25px;
+                        Button { text: @tr("Browse"); height: 36px; clicked => { App.browse-key(); } }
+                    }
+                }
+                Note { text: @tr("NexDesk only saves where the file is, never what is in it."); }
+            }
+            if App.form.ssh && !App.form.with-key && !App.password-saved: VerticalLayout {
+                spacing: 8px;
+                Field { label: @tr("Password"); text <=> App.password; input-type: password; }
+                Note { text: @tr("Saved in Windows Credential Manager on this computer. Leave it empty to be asked when you connect."); }
+            }
+            if !App.form.ssh || App.password-saved: Rectangle {
                 border-radius: Tokens.card;
                 border-width: 1px;
                 border-color: Tokens.edge;
@@ -88,7 +143,7 @@ export component Editor inherits Dialog {
                     Note { text: @tr("Saved in Windows Credential Manager on this computer. NexDesk never shows it again."); }
                 }
             }
-            VerticalLayout {
+            if !App.form.ssh: VerticalLayout {
                 spacing: 6px;
                 Label { text: @tr("Display"); font-size: 13px; font-weight: 600; }
                 HorizontalLayout {
@@ -114,7 +169,7 @@ export component Editor inherits Dialog {
                     }
                 }
             }
-            HorizontalLayout {
+            if !App.form.ssh: HorizontalLayout {
                 spacing: 12px;
                 VerticalLayout {
                     horizontal-stretch: 1;
@@ -126,7 +181,7 @@ export component Editor inherits Dialog {
                     Switch { label: @tr("Share the clipboard"); checked <=> App.form.share-clipboard; }
                 }
             }
-            HorizontalLayout {
+            if !App.form.ssh: HorizontalLayout {
                 spacing: 12px;
                 VerticalLayout {
                     horizontal-stretch: 1;
@@ -138,7 +193,7 @@ export component Editor inherits Dialog {
                     Switch { label: @tr("Share this computer's drives"); checked <=> App.form.share-drives; }
                 }
             }
-            HorizontalLayout {
+            if !App.form.ssh: HorizontalLayout {
                 spacing: 12px;
                 VerticalLayout {
                     horizontal-stretch: 1;
@@ -183,6 +238,92 @@ export component ForgetAll inherits Dialog {
         Rectangle { horizontal-stretch: 1; }
         cancel := Button { text: @tr("Cancel"); clicked => { App.popup = Popup.none; } }
         Button { text: @tr("Forget all"); look: Look.solid-danger; clicked => { App.popup = Popup.none; App.forget-all(); } }
+    }
+}
+
+component Fingerprint inherits VerticalLayout {
+    in property <string> label;
+    in property <string> text;
+    in property <color> ink: Tokens.text;
+    public function copy() { key.select-all(); key.copy(); key.clear-selection(); }
+    spacing: 6px;
+    Label { text: root.label; font-size: 13px; font-weight: 600; }
+    Rectangle {
+        border-radius: Tokens.control;
+        background: Tokens.sunken;
+        VerticalLayout {
+            padding: 10px;
+            padding-left: 12px;
+            padding-right: 12px;
+            key := TextInput {
+                text: root.text;
+                read-only: true;
+                single-line: false;
+                wrap: char-wrap;
+                color: root.ink;
+                font-family: Tokens.mono;
+                font-size: 13px;
+                selection-background-color: Tokens.accent;
+                selection-foreground-color: Tokens.on-accent;
+                accessible-role: AccessibleRole.text;
+                accessible-label: root.label + ": " + root.text;
+            }
+        }
+    }
+}
+
+export component NewServer inherits Dialog {
+    dialog-width: 540px;
+    dismissed => { App.answer(false); }
+    init => { cancel.focus(); }
+    VerticalLayout {
+        padding: 24px;
+        spacing: 14px;
+        Heading { text: @tr("Do you trust this server?"); font-size: 20px; }
+        Note {
+            text: @tr("You have not connected to {} before. Compare the fingerprint with the one you got from whoever runs the server.", App.current.host);
+            font-size: 14px;
+        }
+        key := Fingerprint { label: @tr("Fingerprint ({})", App.key-kind); text: App.new-key; }
+        Note { text: @tr("NexDesk remembers the answer and tells you if the key changes."); }
+    }
+    DialogFooter {
+        Button { text: @tr("Copy fingerprint"); look: Look.ghost; clicked => { key.copy(); } }
+        Rectangle { horizontal-stretch: 1; }
+        cancel := Button { text: @tr("Cancel"); clicked => { App.answer(false); } }
+        Button { text: @tr("Trust and connect"); look: Look.primary; clicked => { App.answer(true); } }
+    }
+}
+
+export component ChangedKey inherits Dialog {
+    property <bool> confirm;
+    dialog-width: 540px;
+    dismissed => { App.answer(false); }
+    init => { close.focus(); }
+    VerticalLayout {
+        padding: 24px;
+        spacing: 14px;
+        HorizontalLayout {
+            spacing: 12px;
+            VerticalLayout { alignment: center; Icon { d: Icons.warning; ink: Tokens.bad; size: 22px; } }
+            Heading { text: @tr("The key of {} has changed", App.current.name); font-size: 20px; horizontal-stretch: 1; wrap: word-wrap; }
+        }
+        Note {
+            text: @tr("NexDesk did not connect. The server may have been installed again, but someone may also be pretending to be it. Ask whoever runs the server before you go on.");
+            font-size: 14px;
+        }
+        Fingerprint { label: @tr("The key you trusted"); text: App.old-key; }
+        Fingerprint { label: @tr("The key the server shows now ({})", App.key-kind); text: App.new-key; ink: Tokens.bad; }
+    }
+    DialogFooter {
+        // Two clicks, because it gives a false server everything the user types.
+        Button {
+            text: root.confirm ? @tr("Trust the new key") : @tr("Replace the key");
+            look: root.confirm ? Look.solid-danger : Look.ghost-danger;
+            clicked => { if (root.confirm) { App.answer(true); } else { root.confirm = true; } }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        close := Button { text: @tr("Close tab"); look: Look.primary; clicked => { App.answer(false); } }
     }
 }
 

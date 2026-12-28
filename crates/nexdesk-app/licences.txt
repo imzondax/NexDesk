@@ -5,12 +5,16 @@ accesskit_consumer v0.39.3  MIT OR Apache-2.0
 accesskit_windows v0.35.3  MIT OR Apache-2.0
 accesskit_winit v0.34.3  Apache-2.0
 adler2 v2.0.1  0BSD OR MIT OR Apache-2.0
+aho-corasick v1.1.5  Unlicense OR MIT
+alacritty_terminal v0.26.0  Apache-2.0
 allocator-api2 v0.2.22  MIT OR Apache-2.0
 annotate-snippets v0.12.18  MIT OR Apache-2.0
 anstyle v1.0.15  MIT OR Apache-2.0
 arboard v3.7.0  MIT OR Apache-2.0
 arrayref v0.3.9  BSD-2-Clause
 arrayvec v0.7.9  MIT OR Apache-2.0
+atomic-waker v1.1.2  Apache-2.0 OR MIT
+base64 v0.22.1  MIT OR Apache-2.0
 base64 v0.23.1  MIT OR Apache-2.0
 bitflags v2.13.2  MIT OR Apache-2.0
 by_address v1.2.1  MIT OR Apache-2.0
@@ -22,6 +26,7 @@ chrono v0.4.46  MIT OR Apache-2.0
 clipboard-win v5.5.1  BSL-1.0
 clru v0.6.3  MIT
 color_quant v1.1.0  MIT
+concurrent-queue v2.5.0  Apache-2.0 OR MIT
 const-field-offset v0.2.1  MIT OR Apache-2.0
 const-field-offset-macro v0.2.1  MIT OR Apache-2.0
 convert_case v0.10.0  MIT
@@ -44,6 +49,7 @@ error-code v3.4.1  BSL-1.0
 euclid v0.22.14  MIT OR Apache-2.0
 fallible-iterator v0.3.0  MIT/Apache-2.0
 fallible-streaming-iterator v0.1.9  MIT/Apache-2.0
+fastrand v2.5.0  Apache-2.0 OR MIT
 fdeflate v0.3.7  MIT OR Apache-2.0
 field-offset v0.3.8  MIT OR Apache-2.0
 fixed_decimal v0.7.3  Unicode-3.0
@@ -54,6 +60,7 @@ font-types v0.12.7  MIT OR Apache-2.0
 fontdb v0.24.0  MIT
 fontique v0.12.0  Apache-2.0 OR MIT
 form_urlencoded v1.2.3  MIT OR Apache-2.0
+futures-io v0.3.34  MIT OR Apache-2.0
 gif v0.14.2  MIT OR Apache-2.0
 harfrust v0.12.0  MIT
 hashbrown v0.14.5  MIT OR Apache-2.0
@@ -61,6 +68,7 @@ hashbrown v0.16.1  MIT OR Apache-2.0
 hashbrown v0.17.2  MIT OR Apache-2.0
 hashlink v0.12.3  MIT OR Apache-2.0
 heck v0.5.0  MIT OR Apache-2.0
+home v0.5.12  MIT OR Apache-2.0
 htmlparser v0.2.1  MIT OR Apache-2.0
 i-slint-backend-selector v1.19.1  GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 i-slint-backend-winit v1.19.1  GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
@@ -94,10 +102,12 @@ itoa v1.0.19  MIT OR Apache-2.0
 keyboard-types v0.8.3  MIT OR Apache-2.0
 kurbo v0.13.2  Apache-2.0 OR MIT
 lazy_static v1.5.1  MIT OR Apache-2.0
+libc v0.2.192  MIT OR Apache-2.0
 libm v0.2.16  MIT
 libsqlite3-sys v0.41.0  MIT
 linebender_resource_handle v0.1.1  Apache-2.0 OR MIT
 litemap v0.8.3  Unicode-3.0
+lock_api v0.4.14  MIT OR Apache-2.0
 log v0.4.35  MIT OR Apache-2.0
 lyon_algorithms v1.0.22  MIT OR Apache-2.0
 lyon_extra v1.1.0  MIT OR Apache-2.0
@@ -108,6 +118,7 @@ memmap2 v0.9.12  MIT OR Apache-2.0
 memoffset v0.9.1  MIT
 miniz_oxide v0.8.9  MIT OR Zlib OR Apache-2.0
 miniz_oxide v0.9.1  MIT OR Zlib OR Apache-2.0
+miow v0.6.1  MIT OR Apache-2.0
 moxcms v0.8.2  BSD-3-Clause OR Apache-2.0
 muda v0.21.2  Apache-2.0 OR MIT
 natord v1.0.9  MIT
@@ -115,6 +126,8 @@ num-traits v0.2.19  MIT OR Apache-2.0
 num_enum v0.7.7  BSD-3-Clause OR MIT OR Apache-2.0
 num_enum_derive v0.7.7  BSD-3-Clause OR MIT OR Apache-2.0
 once_cell v1.21.4  MIT OR Apache-2.0
+parking_lot v0.12.5  MIT OR Apache-2.0
+parking_lot_core v0.9.12  MIT OR Apache-2.0
 parlance v0.1.2  Apache-2.0 OR MIT
 parley v0.12.0  Apache-2.0 OR MIT
 parley_data v0.12.0  Apache-2.0 OR MIT
@@ -127,7 +140,9 @@ pin-project-internal v1.2.0  Apache-2.0 OR MIT
 pin-project-lite v0.2.19  Apache-2.0 OR MIT
 pin-utils v0.1.1  MIT OR Apache-2.0
 pin-weak v1.1.0  MIT
+piper v0.2.5  MIT OR Apache-2.0
 png v0.18.1  MIT OR Apache-2.0
+polling v3.12.0  Apache-2.0 OR MIT
 polycool v0.4.0  MIT OR Apache-2.0
 portable-atomic v1.15.0  Apache-2.0 OR MIT
 potential_utf v0.1.6  Unicode-3.0
@@ -142,6 +157,8 @@ rayon v1.12.0  MIT OR Apache-2.0
 rayon-core v1.13.0  MIT OR Apache-2.0
 read-fonts v0.41.0  MIT OR Apache-2.0
 read-fonts v0.47.0  MIT OR Apache-2.0
+regex-automata v0.4.19  MIT OR Apache-2.0
+regex-syntax v0.8.12  MIT OR Apache-2.0
 resvg v0.49.0  Apache-2.0 OR MIT
 rgb v0.8.53  MIT
 rowan v0.17.0  MIT OR Apache-2.0
@@ -214,6 +231,7 @@ utf_types v1.0.0  Apache-2.0 OR MIT
 uuid v1.30.0  Apache-2.0 OR MIT
 vtable v0.5.1  MIT OR Apache-2.0
 vtable-macro v0.5.1  MIT OR Apache-2.0
+vte v0.15.0  Apache-2.0 OR MIT
 webbrowser v1.2.9  MIT OR Apache-2.0
 weezl v0.1.12  MIT OR Apache-2.0
 windows v0.101.0  MIT OR Apache-2.0
@@ -237,7 +255,9 @@ windows-result v0.101.0  MIT OR Apache-2.0
 windows-result v0.4.1  MIT OR Apache-2.0
 windows-strings v0.101.0  MIT OR Apache-2.0
 windows-strings v0.5.1  MIT OR Apache-2.0
+windows-sys v0.101.0  MIT OR Apache-2.0
 windows-sys v0.52.0  MIT OR Apache-2.0
+windows-sys v0.59.0  MIT OR Apache-2.0
 windows-sys v0.61.2  MIT OR Apache-2.0
 windows-targets v0.52.6  MIT OR Apache-2.0
 windows-threading v0.101.0  MIT OR Apache-2.0

@@ -4,13 +4,20 @@ use crate::ui::{App, MainWindow, Popup, Session, Status, View};
 use crate::worker::{Command, Reply};
 use crate::{
     STATE, address, check_servers, handle, host, overlays, send, set_rows, shortcuts, show_list,
+    worker,
 };
-use nexdesk_core::Connection;
+use nexdesk_core::{Connection, Kind};
 use nexdesk_credentials::{Credential, CredentialError, CredentialStore, WindowsStore, prompt};
-use nexdesk_rdp::{Bounds, Event, Failure, MstscaxEngine, RdpEngine, RdpSession, Target};
+use nexdesk_rdp::{
+    Ask, Bounds, Event, Failure, MstscaxEngine, Question, RdpEngine, RdpSession, SshTarget, Target,
+    open_ssh,
+};
 use slint::{CloseRequestResponse, ComponentHandle, Timer, VecModel};
 use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::mpsc::{SyncSender, sync_channel};
 use std::time::Duration;
+use zeroize::Zeroizing;
 
 /// One tab.
 struct Entry {
@@ -26,6 +33,14 @@ struct Entry {
     not_saved: Option<CredentialError>,
 }
 
+/// A connection waits until the user has answered this. Dropping it cancels the connection.
+struct Asked {
+    id: i64,
+    generation: u64,
+    question: Question,
+    answer: SyncSender<()>,
+}
+
 pub struct Sessions {
     tabs: Vec<Entry>,
     /// Closed tabs whose session is still disconnecting.
@@ -35,6 +50,7 @@ pub struct Sessions {
     full: bool,
     generation: u64,
     quitting: bool,
+    asked: Vec<Asked>,
     model: Rc<VecModel<Session>>,
 }
 
@@ -48,6 +64,7 @@ impl Default for Sessions {
             full: false,
             generation: 0,
             quitting: false,
+            asked: Vec::new(),
             model: Rc::default(),
         }
     }
@@ -199,7 +216,16 @@ fn connect(window: &MainWindow, id: i64) {
     let parent = host::handle();
     let weak = window.as_weak();
     std::thread::spawn(move || {
-        let login = sign_in(id, &connection, parent, &message, retry);
+        let login = if connection.key_file.is_empty() {
+            sign_in(id, &connection, parent, &message, retry)
+        } else {
+            // Only an encrypted key has a password, and ssh.exe asks for it then.
+            let key = Credential {
+                username: connection.username.clone(),
+                password: Zeroizing::default(),
+            };
+            Ok(Some((key, None)))
+        };
         let _ = weak.upgrade_in_event_loop(move |window| match login {
             Ok(Some((login, not_saved))) => {
                 start(&window, id, generation, connection, login, not_saved);
@@ -207,9 +233,8 @@ fn connect(window: &MainWindow, id: i64) {
             Ok(None) => closed(&window, id, generation, None),
             Err(e) => {
                 let failure = Failure {
-                    bad_login: false,
-                    unreachable: false,
                     text: e.to_string(),
+                    ..Default::default()
                 };
                 closed(&window, id, generation, Some(failure));
             }
@@ -278,22 +303,17 @@ fn start(
 ) {
     let bounds = area(window);
     let weak = window.as_weak();
+    let known_hosts = match worker::known_hosts() {
+        Ok(file) => file,
+        Err(e) => return handle(window, Reply::Failed(e.into())),
+    };
+    let ask = ask(window, id, generation, &connection, &login.username);
     STATE.with_borrow_mut(|state| {
         let Some(tab) = state.sessions.tab(id, generation) else {
             return; // Closed while signing in.
         };
         tab.not_saved = not_saved;
-        let target = Target {
-            host: connection.host,
-            port: connection.port,
-            username: login.username,
-            password: login.password,
-            resolution: connection.resolution,
-            require_nla: connection.require_nla,
-            share_drives: connection.share_drives,
-            share_clipboard: connection.share_clipboard,
-        };
-        let on_event = move |event| {
+        let on_event = Box::new(move |event| {
             let _ = weak.upgrade_in_event_loop(move |window| match event {
                 Event::Connected { verified } => {
                     connected(&window, id, generation, verified, connection.fullscreen);
@@ -304,9 +324,128 @@ fn start(
                 Event::LeaveFullScreen => leave_full(&window, id),
                 Event::Closed(failure) => closed(&window, id, generation, failure),
             });
+        });
+        if connection.kind == Kind::Ssh {
+            let target = SshTarget {
+                host: connection.host,
+                port: connection.port,
+                username: login.username,
+                password: login.password,
+                key_file: connection.key_file,
+                known_hosts,
+            };
+            tab.session = Some(open_ssh(host::handle(), bounds, target, ask, on_event));
+            return;
+        }
+        let target = Target {
+            host: connection.host,
+            port: connection.port,
+            username: login.username,
+            password: login.password,
+            resolution: connection.resolution,
+            require_nla: connection.require_nla,
+            share_drives: connection.share_drives,
+            share_clipboard: connection.share_clipboard,
         };
-        tab.session = Some(MstscaxEngine.open(host::handle(), bounds, target, Box::new(on_event)));
+        tab.session = Some(MstscaxEngine.open(host::handle(), bounds, target, on_event));
     });
+}
+
+/// Answers what ssh.exe asks during a connection. Runs on the connection's own thread.
+fn ask(
+    window: &MainWindow,
+    id: i64,
+    generation: u64,
+    connection: &Connection,
+    username: &str,
+) -> Ask {
+    let app = window.global::<App>();
+    let key_text = app.invoke_key_text(connection.key_file.as_str().into());
+    let (key_text, username) = (key_text.to_string(), username.to_owned());
+    let server = connection.name.clone();
+    let parent = host::handle();
+    let weak = window.as_weak();
+    Arc::new(move |question| match question {
+        Question::Passphrase => {
+            let store = WindowsStore::default();
+            if let Ok(Some(saved)) = store.read(id) {
+                return Some(saved.password);
+            }
+            let answer = prompt(parent, &key_text, &username, false, true).ok()??;
+            if answer.remember {
+                // Not saved means that NexDesk asks again the next time.
+                let _ = store.save(id, &answer.credential);
+            }
+            Some(answer.credential.password)
+        }
+        Question::Text(text) => {
+            let text = format!("{server}: {text}");
+            let answer = prompt(parent, &text, &username, false, false).ok()??;
+            Some(answer.credential.password)
+        }
+        question => {
+            let (answer, answered) = sync_channel(1);
+            let asked = Asked {
+                id,
+                generation,
+                question,
+                answer,
+            };
+            weak.upgrade_in_event_loop(move |window| {
+                STATE.with_borrow_mut(|s| {
+                    // Otherwise the tab was closed in the meantime.
+                    if s.sessions.tab(id, generation).is_some() {
+                        s.sessions.asked.push(asked);
+                    }
+                });
+                show_question(&window);
+            })
+            .ok()?;
+            answered.recv().ok().map(|()| Zeroizing::default())
+        }
+    })
+}
+
+/// Shows what the connection on screen asks. The others wait until the user goes to their tab.
+pub fn show_question(window: &MainWindow) {
+    let app = window.global::<App>();
+    let asking = matches!(app.get_popup(), Popup::NewServer | Popup::ChangedKey);
+    if !asking && app.get_popup() != Popup::None {
+        return;
+    }
+    STATE.with_borrow(|state| {
+        let sessions = &state.sessions;
+        let shown = sessions.shown().map(|t| t.id);
+        let Some(asked) = sessions.asked.iter().find(|a| Some(a.id) == shown) else {
+            if asking {
+                app.set_popup(Popup::None); // The server gave up waiting.
+            }
+            return;
+        };
+        let (popup, kind, old, new) = match &asked.question {
+            Question::NewServer { kind, fingerprint } => (Popup::NewServer, kind, "", fingerprint),
+            Question::ChangedKey { kind, old, new } => (Popup::ChangedKey, kind, &old[..], new),
+            _ => return,
+        };
+        app.set_key_kind(kind.into());
+        app.set_old_key(old.into());
+        app.set_new_key(new.into());
+        app.set_popup(popup);
+    });
+}
+
+/// The user's answer to the question on screen. No cancels the connection, which closes its tab.
+pub fn answer(window: &MainWindow, yes: bool) {
+    let asked = STATE.with_borrow_mut(|state| {
+        let sessions = &mut state.sessions;
+        let shown = sessions.shown().map(|t| t.id);
+        let index = sessions.asked.iter().position(|a| Some(a.id) == shown)?;
+        Some(sessions.asked.remove(index))
+    });
+    if let Some(asked) = asked.filter(|_| yes) {
+        let _ = asked.answer.send(());
+    }
+    window.global::<App>().set_popup(Popup::None);
 }
 
 fn set_status(window: &MainWindow, id: i64, generation: u64, status: Status) -> bool {
@@ -350,13 +489,14 @@ fn connected(window: &MainWindow, id: i64, generation: u64, verified: bool, full
 }
 
 fn closed(window: &MainWindow, id: i64, generation: u64, failure: Option<Failure>) {
-    if failure.as_ref().is_some_and(|f| f.bad_login) {
+    if failure.as_ref().is_some_and(|f| f.wrong_password) {
         // Sending a wrong password again and again can lock the account.
         send(Command::ForgetPassword(id));
     }
     let quit = STATE.with_borrow_mut(|state| {
         let sessions = &mut state.sessions;
         sessions.closing.retain(|t| t.generation != generation);
+        sessions.asked.retain(|a| a.generation != generation);
         if let Some(tab) = sessions.tab(id, generation) {
             tab.session = None;
             if failure.is_some() {
@@ -379,6 +519,7 @@ fn closed(window: &MainWindow, id: i64, generation: u64, failure: Option<Failure
 pub fn close_tab(window: &MainWindow, id: i64) {
     STATE.with_borrow_mut(|state| {
         let sessions = &mut state.sessions;
+        sessions.asked.retain(|a| a.id != id);
         if let Some(tab) = sessions.remove(id) {
             disconnect(tab, &mut sessions.closing);
         }
@@ -395,6 +536,14 @@ fn disconnect(tab: Entry, closing: &mut Vec<Entry>) {
     }
 }
 
+fn user_and_host(c: &Connection) -> String {
+    if c.kind == Kind::Ssh && !c.username.is_empty() {
+        format!("{}@{}", c.username, address(c))
+    } else {
+        address(c)
+    }
+}
+
 /// Updates the tabs and the current session in the window. Returns the tab on screen.
 pub fn refresh_tabs(window: &MainWindow) -> Option<i64> {
     let app = window.global::<App>();
@@ -407,9 +556,13 @@ pub fn refresh_tabs(window: &MainWindow) -> Option<i64> {
             .map(|tab| Session {
                 id: tab.id as i32,
                 name: find(tab.id).map_or("", |c| &c.name).into(),
-                host: find(tab.id).map(address).unwrap_or_default().into(),
+                host: find(tab.id).map(user_and_host).unwrap_or_default().into(),
+                ssh: find(tab.id).is_some_and(|c| c.kind == Kind::Ssh),
+                with_key: find(tab.id).is_some_and(|c| !c.key_file.is_empty()),
+                no_ssh: tab.failure.as_ref().is_some_and(|f| f.no_ssh),
                 status: tab.status,
                 verified: tab.verified,
+                no_password: tab.failure.as_ref().is_some_and(|f| f.no_password),
                 bad_login: tab.failure.as_ref().is_some_and(|f| f.bad_login),
                 silent_port: match find(tab.id) {
                     Some(c) if tab.failure.as_ref().is_some_and(|f| f.unreachable) => c.port.into(),
@@ -472,6 +625,7 @@ pub fn update_view(window: &MainWindow) {
         // Taking the keyboard now would pull the user out of another window.
         host::focus_session_later(live);
     }
+    show_question(window);
 }
 
 fn area(window: &MainWindow) -> Bounds {
@@ -520,6 +674,7 @@ pub fn focus_current() {
 pub fn close_all() -> CloseRequestResponse {
     let waiting = STATE.with_borrow_mut(|state| {
         let sessions = &mut state.sessions;
+        sessions.asked.clear();
         for tab in std::mem::take(&mut sessions.tabs) {
             disconnect(tab, &mut sessions.closing);
         }

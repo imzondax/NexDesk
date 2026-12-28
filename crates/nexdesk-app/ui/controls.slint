@@ -280,7 +280,8 @@ export component Input inherits Rectangle {
                 accessible-role: text-input;
                 accessible-label: root.label;
                 accessible-placeholder-text: root.placeholder;
-                accessible-value <=> self.text;
+                // Other programs can read this value.
+                accessible-value: root.input-type == InputType.password ? "" : self.text;
                 accessible-action-set-value(value) => { self.text = value; root.edited(); }
                 edited => { root.edited(); }
                 changed has-focus => {
@@ -399,18 +400,6 @@ export component NavItem inherits Press {
             font-weight: root.current ? 600 : 400;
         }
         if root.wide && root.count != "": Label { text: root.count; font-size: 12px; color: Tokens.text-2; horizontal-stretch: 0; }
-    }
-}
-
-export component Chip inherits Rectangle {
-    in property <string> text;
-    height: 18px;
-    border-radius: 9px;
-    background: Tokens.sunken;
-    HorizontalLayout {
-        padding-left: 9px;
-        padding-right: 9px;
-        Label { text: root.text; font-size: 12px; color: Tokens.text-2; }
     }
 }
 

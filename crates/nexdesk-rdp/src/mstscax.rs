@@ -20,8 +20,8 @@ use windows::core::{
 use zeroize::{Zeroize, Zeroizing};
 
 /// The shared state changed: apply position, visibility and closing.
-const WM_SYNC: u32 = WM_APP + 1;
-const WM_FOCUS_SESSION: u32 = WM_APP + 2;
+pub(crate) const WM_SYNC: u32 = WM_APP + 1;
+pub(crate) const WM_FOCUS_SESSION: u32 = WM_APP + 2;
 const WM_LOGGED_IN: u32 = WM_APP + 3;
 /// The control disconnected, with the reason in WPARAM.
 const WM_DISCONNECTED: u32 = WM_APP + 4;
@@ -42,25 +42,33 @@ pub struct MstscaxEngine;
 
 /// What the app wants. The session thread applies it when it gets to it.
 #[derive(Default)]
-struct Wanted {
-    window: isize,
-    bounds: Bounds,
-    visible: bool,
-    focus: bool,
+pub(crate) struct Wanted {
+    pub window: isize,
+    pub bounds: Bounds,
+    pub visible: bool,
+    pub focus: bool,
     full: bool,
-    close: bool,
+    pub close: bool,
 }
 
-type Shared = Arc<Mutex<Wanted>>;
+pub(crate) type Shared = Arc<Mutex<Wanted>>;
 
-fn lock(shared: &Shared) -> MutexGuard<'_, Wanted> {
+pub(crate) fn lock(shared: &Shared) -> MutexGuard<'_, Wanted> {
     // The data is plain values, so it is still usable after a panic elsewhere.
     shared.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-struct Session(Shared);
+pub(crate) struct Session(Shared);
 
 impl Session {
+    pub fn new(bounds: Bounds) -> (Self, Shared) {
+        let shared: Shared = Arc::new(Mutex::new(Wanted {
+            bounds,
+            ..Default::default()
+        }));
+        (Self(shared.clone()), shared)
+    }
+
     fn update(&self, message: u32, change: impl FnOnce(&mut Wanted)) {
         let mut wanted = lock(&self.0);
         change(&mut wanted);
@@ -99,16 +107,12 @@ impl RdpEngine for MstscaxEngine {
         target: Target,
         on_event: Box<dyn Fn(Event) + Send>,
     ) -> Box<dyn RdpSession> {
-        let shared: Shared = Arc::new(Mutex::new(Wanted {
-            bounds,
-            ..Default::default()
-        }));
-        let thread_shared = shared.clone();
+        let (session, shared) = Session::new(bounds);
         std::thread::spawn(move || {
-            let (on_event, outcome) = run(parent, target, &thread_shared, on_event);
+            let (on_event, outcome) = run(parent, target, &shared, on_event);
             on_event(Event::Closed(outcome));
         });
-        Box::new(Session(shared))
+        Box::new(session)
     }
 }
 
@@ -137,7 +141,7 @@ fn with_host<T>(f: impl FnOnce(&mut Host) -> T) -> Option<T> {
     HOST.with_borrow_mut(|h| h.as_mut().map(f))
 }
 
-fn post(window: isize, message: u32, value: usize) {
+pub(crate) fn post(window: isize, message: u32, value: usize) {
     if window != 0 {
         // SAFETY: posting is valid from any thread; a stale handle only returns an error.
         let _ = unsafe {
@@ -153,9 +157,8 @@ fn post(window: isize, message: u32, value: usize) {
 
 fn failure(error: windows::core::Error) -> Failure {
     Failure {
-        bad_login: false,
-        unreachable: false,
         text: error.to_string(),
+        ..Default::default()
     }
 }
 
@@ -734,12 +737,15 @@ fn disconnected(window: HWND, reason: i32) {
             .map(|t| String::from_utf16_lossy(&t))
             .unwrap_or_default();
         // 2055: wrong password. 2567: unknown user. 264: timed out. 516: no connection.
+        let bad_login = matches!(reason, 2055 | 2567);
         let failure = Failure {
-            bad_login: matches!(reason, 2055 | 2567),
+            bad_login,
+            wrong_password: bad_login,
             unreachable: matches!(reason, 264 | 516),
             text: format!("{} ({reason}/{extended})", text.trim())
                 .trim()
                 .to_owned(),
+            ..Default::default()
         };
         with_host(|h| h.outcome = Some(failure));
     }

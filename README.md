@@ -24,6 +24,8 @@ remote desktop control that is built into Windows, and adds tabs, saved connecti
 ## Features
 
 - **Every session in its own tab.** Sessions in the background stay connected, so switching does not reconnect.
+- **SSH terminals.** Linux servers and network equipment open in tabs next to remote desktops, with a password or a key
+  file. NexDesk uses the OpenSSH client that comes with Windows.
 - **Quick switch.** Press Ctrl+Shift+Space and type a few letters of a name or host.
 - **Organised connections.** Favourites, groups, tags, search, and the ones you use most at the top.
 - **Remembered logins, if you want.** Passwords go in Windows Credential Manager, never in NexDesk's own files.
@@ -52,14 +54,19 @@ They also work while a remote session has the keyboard. In full screen, Alt+Tab 
 The installer is not code-signed yet, so Windows may show "Windows protected your PC". Choose **More info** and then
 **Run anyway** only if you got the file from this page. Each release lists the file's SHA-256 checksum.
 
-NexDesk needs 64-bit Windows 10 or 11. It has only been tested on Windows 11.
+NexDesk needs 64-bit Windows 10 or 11. It has only been tested on Windows 11. SSH also needs
+Windows' OpenSSH client, version 8.4 or newer. Run `ssh -V` to see which one you have.
 
 ## Security
 
-- Windows' own dialog asks for your password. It is never typed into NexDesk or shown again.
+- Windows' own dialog asks for your password. For SSH you can also type it when you add a connection. NexDesk never
+  shows a saved password again.
 - Saved passwords are in Windows Credential Manager. The connection database holds no passwords.
 - Network Level Authentication is required by default, and Windows warns about certificates it cannot verify.
-- The clipboard is shared unless you turn it off for a connection. Every connected server can then read what you copy,
+- The first time you connect to an SSH server, NexDesk shows its fingerprint and asks if you trust it. If the key changes
+  later, NexDesk stops and shows both keys. Your SSH password is only sent after that check.
+- For SSH key files, NexDesk only saves where the file is, never what is in it.
+- The clipboard is shared unless you turn it off for a connection. Every connected remote desktop can then read what you copy,
   also passwords.
 - Drive sharing is off until you turn it on. While it is on, the server can read and change files on all your drives, so
   use it only with servers you trust.
@@ -89,7 +96,7 @@ installer\build.ps1         # target\installer\NexDesk-<version>-setup.exe
 | --- | --- |
 | `crates/nexdesk-core` | Connections, ranking, search and storage |
 | `crates/nexdesk-credentials` | Windows Credential Manager and the sign-in dialog |
-| `crates/nexdesk-rdp` | Remote desktop sessions, using the Windows RDP control |
+| `crates/nexdesk-rdp` | Remote desktop sessions, using the Windows RDP control, and SSH terminals, using Windows' `ssh.exe` |
 | `crates/nexdesk-app` | The app and its Slint user interface |
 
 ## Credits

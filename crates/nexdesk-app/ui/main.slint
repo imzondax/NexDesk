@@ -5,12 +5,13 @@ import { Button, Dot, Heading, Icon, Label, Logo, Look, NavItem, Note, Press, St
 import { App, Popup, View } from "app.slint";
 import { Home } from "home.slint";
 import { Settings } from "settings.slint";
-import { About, Editor, ForgetAll, Licences, UpdateDialog } from "dialogs.slint";
+import { About, ChangedKey, Editor, ForgetAll, Licences, NewServer, UpdateDialog } from "dialogs.slint";
 export { App, Tokens }
 export { QuickSwitch, FullBar } from "overlays.slint";
 
 component SessionTab inherits Press {
     in property <string> name;
+    in property <bool> ssh;
     in property <Status> status;
     in property <bool> current;
     callback close();
@@ -30,6 +31,7 @@ component SessionTab inherits Press {
         padding-right: 4px;
         spacing: 8px;
         VerticalLayout { alignment: center; Dot { status: root.status; } }
+        VerticalLayout { alignment: center; Icon { d: root.ssh ? Icons.terminal : Icons.desktop; size: 14px; ink: Tokens.text-2; } }
         Label {
             text: root.name;
             horizontal-stretch: 1;
@@ -75,6 +77,8 @@ export component MainWindow inherits Window {
     changed area-width => { App.area-changed(); }
     changed area-height => { App.area-changed(); }
 
+    property <bool> asking: App.popup != Popup.none;
+    changed asking => { if (!self.asking) { App.popup-closed(); } }
     property <bool> roomy: self.width >= 760px;
     property <bool> wide-home: true;
     property <bool> wide-session: false;
@@ -154,6 +158,7 @@ export component MainWindow inherits Window {
                         x: i * strip.tab;
                         width: strip.tab - 4px;
                         name: item.name;
+                        ssh: item.ssh;
                         status: item.status;
                         current: App.view == View.session && i == App.tab-index;
                         clicked => { App.go(item.id); }
@@ -280,10 +285,10 @@ export component MainWindow inherits Window {
                             spacing: 6px;
                             property <color> ink: App.current.verified ? Tokens.text-2 : Tokens.warn;
                             VerticalLayout { alignment: center; Icon { d: App.current.verified ? Icons.shield-ok : Icons.shield; ink: security.ink; } }
-                            Label { text: App.current.verified ? @tr("Certificate verified") : @tr("Certificate not verified"); font-size: 13px; color: security.ink; }
+                            Label { text: App.current.ssh ? @tr("Known server") : App.current.verified ? @tr("Certificate verified") : @tr("Certificate not verified"); font-size: 13px; color: security.ink; }
                         }
                         Rectangle { horizontal-stretch: 1; }
-                        if root.live: VerticalLayout {
+                        if root.live && !App.current.ssh: VerticalLayout {
                             alignment: center;
                             Button { text: root.roomy ? "Ctrl+Alt+Del" : ""; label: "Ctrl+Alt+Del"; icon: Icons.keyboard; look: Look.ghost; clicked => { App.ctrl-alt-del(); } }
                         }
@@ -313,14 +318,18 @@ export component MainWindow inherits Window {
                                     wrap: word-wrap;
                                     text: App.current.status != Status.bad
                                         ? (App.current.status == Status.retry ? @tr("Reconnecting to {}", App.current.name) : @tr("Connecting to {}", App.current.name))
-                                        : App.current.bad-login ? @tr("Could not sign in to {}", App.current.name) : @tr("Could not reach {}", App.current.name);
+                                        : App.current.bad-login || App.current.no-password ? @tr("Could not sign in to {}", App.current.name) : @tr("Could not reach {}", App.current.name);
                                 }
                                 Note {
                                     font-size: 15px;
                                     text: App.current.status == Status.retry ? @tr("The network connection dropped. NexDesk is trying again, and the session will continue where you left it.")
                                         : App.current.status != Status.bad ? @tr("Checking the server and signing in.")
+                                        : App.current.no-ssh ? @tr("Windows’ OpenSSH client is missing or too old. NexDesk needs version 8.4 or newer. Add it in Windows Settings, under Optional features.")
+                                        : App.current.bad-login && App.current.with-key ? @tr("The server did not accept the key or the user name, or the key’s password was wrong. Your other sessions are not affected.")
+                                        : App.current.no-password ? @tr("The server does not accept passwords. Edit the connection and choose a key file. Your other sessions are not affected.")
                                         : App.current.bad-login ? @tr("Wrong user name or password. Your other sessions are not affected.")
                                         : App.current.silent-port > 0 ? @tr("The server did not answer on port {}. Check that it is running and that this computer is on the right network. Your other sessions are not affected.", App.current.silent-port)
+                                        : App.current.error == "" ? @tr("The connection was lost. Your other sessions are not affected.")
                                         : @tr("{} Your other sessions are not affected.", App.current.error);
                                 }
                                 HorizontalLayout {
@@ -346,4 +355,6 @@ export component MainWindow inherits Window {
     if App.popup == Popup.about: About { }
     if App.popup == Popup.licences: Licences { }
     if App.popup == Popup.update: UpdateDialog { }
+    if App.popup == Popup.new-server: NewServer { }
+    if App.popup == Popup.changed-key: ChangedKey { }
 }
