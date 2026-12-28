@@ -38,6 +38,117 @@ component Card inherits Press {
     }
 }
 
+struct Columns { name: length, host: length, user: length, tag: length, used: length, show-user: bool, all: bool }
+
+// One line in the list. Scrolling reuses it for another connection.
+component Row inherits Rectangle {
+    in property <int> index;
+    in property <Columns> columns;
+    // Changes when the keyboard moves to `wanted`, at its last button if `wanted-end`.
+    in property <int> moves;
+    in property <int> wanted;
+    in property <bool> wanted-end;
+    property <Item> item: App.rows[index];
+    // Tab goes past the first or last button.
+    callback leave(back: bool) -> EventResult;
+    changed moves => {
+        if (index == wanted) {
+            if (wanted-end) { open.focus(); } else { star.focus(); }
+        }
+    }
+    // The keyboard must not stay on a button that now belongs to another connection.
+    changed index => {
+        star.drop-focus();
+        edit.drop-focus();
+        open.drop-focus();
+    }
+    height: 45px;
+    Divider { y: 0px; }
+    Rectangle {
+        y: 1px;
+        height: 44px;
+        background: over.has-hover ? Tokens.hover : transparent;
+        border-bottom-left-radius: root.index == App.rows.length - 1 ? Tokens.card - 1px : 0px;
+        border-bottom-right-radius: self.border-bottom-left-radius;
+        over := TouchArea { double-clicked => { App.open(root.item.id); } }
+        HorizontalLayout {
+            padding-left: 18px;
+            padding-right: 12px;
+            spacing: 12px;
+            HorizontalLayout {
+                width: root.columns.name - 18px;
+                spacing: 10px;
+                VerticalLayout {
+                    alignment: center;
+                    star := Button {
+                        tab-stop: false;
+                        tab-pressed(back) => { if (back) { return root.leave(true); } edit.focus(); return accept; }
+                        label: root.item.favourite ? @tr("Remove {} from favourites", root.item.name) : @tr("Add {} to favourites", root.item.name);
+                        look: Look.ghost;
+                        icon: Icons.star;
+                        icon-filled: root.item.favourite;
+                        ink: root.item.favourite ? Tokens.accent : Tokens.line-strong;
+                        width: 28px;
+                        height: 28px;
+                        clicked => { App.star(root.item.id); }
+                    }
+                }
+                Label { text: root.item.name; font-weight: 600; min-width: 0px; }
+                if root.item.status != Status.none: VerticalLayout { alignment: center; Dot { status: root.item.status; } }
+                Rectangle { horizontal-stretch: 1; }
+            }
+            Label { text: root.item.host; width: root.columns.host - 12px; font-family: Tokens.mono; font-size: 12.5px; }
+            if root.columns.show-user: HorizontalLayout {
+                width: root.columns.user - 12px;
+                spacing: 8px;
+                Label { text: root.item.username; min-width: 0px; }
+                if root.item.password-saved: VerticalLayout {
+                    alignment: center;
+                    Icon { d: Icons.key; ink: Tokens.text-2; accessible-role: image; accessible-label: @tr("Login saved"); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+            }
+            if root.columns.all: Rectangle {
+                width: root.columns.tag - 12px;
+                clip: true;
+                HorizontalLayout {
+                    alignment: start;
+                    spacing: 6px;
+                    for tag in root.item.tags: VerticalLayout { alignment: center; Chip { text: tag; } }
+                }
+            }
+            if root.columns.all: Label { text: root.item.used; width: root.columns.used - 12px; color: Tokens.text-2; }
+            HorizontalLayout {
+                horizontal-stretch: 1;
+                alignment: end;
+                spacing: 4px;
+                VerticalLayout {
+                    alignment: center;
+                    edit := Button {
+                        tab-stop: false;
+                        label: @tr("Edit {}", root.item.name);
+                        icon: Icons.edit;
+                        look: Look.ghost;
+                        tab-pressed(back) => { if (back) { star.focus(); } else { open.focus(); } return accept; }
+                        clicked => { App.edit(root.item.id); }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    open := Button {
+                        tab-stop: false;
+                        tab-pressed(back) => { if (back) { edit.focus(); return accept; } return root.leave(false); }
+                        text: root.item.status == Status.none ? @tr("Connect") : @tr("Switch");
+                        label: self.text + " " + root.item.name;
+                        min-width: 78px;
+                        clicked => { App.open(root.item.id); }
+                    }
+                }
+            }
+        }
+    }
+}
+
 export component Home inherits Page {
     // Less important columns go first when the window is narrow.
     property <length> table: self.visible-width - 2 * edge;
@@ -119,78 +230,50 @@ export component Home inherits Page {
                         if root.all-columns: Note { text: @tr("Last used"); width: root.used-width - 12px; vertical-alignment: center; }
                         Rectangle { }
                     }
-                    // shortcut: every row exists at once, move to a ListView when someone keeps several hundred.
-                    for item[i] in App.rows: VerticalLayout {
-                        Divider { }
-                        Rectangle {
-                            height: 44px;
-                            background: over.has-hover ? Tokens.hover : transparent;
-                            border-bottom-left-radius: i == App.rows.length - 1 ? Tokens.card - 1px : 0px;
-                            border-bottom-right-radius: self.border-bottom-left-radius;
-                            over := TouchArea { double-clicked => { App.open(item.id); } }
-                            HorizontalLayout {
-                                padding-left: 18px;
-                                padding-right: 12px;
-                                spacing: 12px;
-                                HorizontalLayout {
-                                    width: root.name-width - 18px;
-                                    spacing: 10px;
-                                    VerticalLayout {
-                                        alignment: center;
-                                        Button {
-                                            label: item.favourite ? @tr("Remove {} from favourites", item.name) : @tr("Add {} to favourites", item.name);
-                                            look: Look.ghost;
-                                            icon: Icons.star;
-                                            icon-filled: item.favourite;
-                                            ink: item.favourite ? Tokens.accent : Tokens.line-strong;
-                                            width: 28px;
-                                            height: 28px;
-                                            clicked => { App.star(item.id); }
-                                        }
-                                    }
-                                    Label { text: item.name; font-weight: 600; min-width: 0px; }
-                                    if item.status != Status.none: VerticalLayout { alignment: center; Dot { status: item.status; } }
-                                    Rectangle { horizontal-stretch: 1; }
+                    // Before the rows in the Tab order; hands the keyboard to the first one on screen.
+                    entry := FocusScope {
+                        height: 0px;
+                        focus-on-click: false;
+                        focus-on-tab-navigation: !list.leaving;
+                        focus-gained(reason) => { list.go(list.first-visible, false); }
+                    }
+                    list := Rectangle {
+                        property <length> above: root.absolute-position.y - self.absolute-position.y;
+                        property <int> first-visible: max(0, min(App.rows.length - 1, ceil(above / 45px)));
+                        // Only the rows on screen exist, and one more on each side for the keyboard.
+                        property <int> count: min(App.rows.length, ceil(root.height / 45px) + 3);
+                        property <int> first: max(0, min(App.rows.length - count, floor(above / 45px) - 1));
+                        // True only while one key press is handled.
+                        property <bool> leaving;
+                        changed leaving => { leaving = false; }
+                        property <int> moves;
+                        property <int> wanted;
+                        property <bool> wanted-end;
+                        function go(row: int, end: bool) {
+                            wanted = row;
+                            wanted-end = end;
+                            moves += 1;
+                        }
+                        height: 45px * App.rows.length;
+                        for slot in list.count: Row {
+                            // A row on screen keeps its slot while others come and go.
+                            index: list.first + mod(slot - list.first, list.count);
+                            y: 45px * self.index;
+                            columns: {
+                                name: root.name-width, host: root.host-width, user: root.user-width, tag: root.tag-width,
+                                used: root.used-width, show-user: root.show-user, all: root.all-columns,
+                            };
+                            moves: list.moves;
+                            wanted: list.wanted;
+                            wanted-end: list.wanted-end;
+                            leave(back) => {
+                                if (back ? self.index == 0 : self.index == App.rows.length - 1) {
+                                    // Skips `entry`, which would send the keyboard straight back.
+                                    list.leaving = true;
+                                    return reject;
                                 }
-                                Label { text: item.host; width: root.host-width - 12px; font-family: Tokens.mono; font-size: 12.5px; }
-                                if root.show-user: HorizontalLayout {
-                                    width: root.user-width - 12px;
-                                    spacing: 8px;
-                                    Label { text: item.username; min-width: 0px; }
-                                    if item.password-saved: VerticalLayout {
-                                        alignment: center;
-                                        Icon { d: Icons.key; ink: Tokens.text-2; accessible-role: image; accessible-label: @tr("Login saved"); }
-                                    }
-                                    Rectangle { horizontal-stretch: 1; }
-                                }
-                                if root.all-columns: Rectangle {
-                                    width: root.tag-width - 12px;
-                                    clip: true;
-                                    HorizontalLayout {
-                                        alignment: start;
-                                        spacing: 6px;
-                                        for tag in item.tags: VerticalLayout { alignment: center; Chip { text: tag; } }
-                                    }
-                                }
-                                if root.all-columns: Label { text: item.used; width: root.used-width - 12px; color: Tokens.text-2; }
-                                HorizontalLayout {
-                                    horizontal-stretch: 1;
-                                    alignment: end;
-                                    spacing: 4px;
-                                    VerticalLayout {
-                                        alignment: center;
-                                        Button { label: @tr("Edit {}", item.name); icon: Icons.edit; look: Look.ghost; clicked => { App.edit(item.id); } }
-                                    }
-                                    VerticalLayout {
-                                        alignment: center;
-                                        Button {
-                                            text: item.status == Status.none ? @tr("Connect") : @tr("Switch");
-                                            label: self.text + " " + item.name;
-                                            min-width: 78px;
-                                            clicked => { App.open(item.id); }
-                                        }
-                                    }
-                                }
+                                list.go(self.index + (back ? -1 : 1), back);
+                                return accept;
                             }
                         }
                     }

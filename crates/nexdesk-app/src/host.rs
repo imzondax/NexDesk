@@ -6,6 +6,7 @@ use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
+use windows::Win32::System::Threading::{GetCurrentProcess, SetProcessWorkingSetSize};
 use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetActiveWindow, GetFocus, SetFocus};
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
@@ -76,6 +77,13 @@ fn set_icon(window: HWND) {
             }
         }
     }
+}
+
+/// Gives the memory that only starting needed back to Windows. What is still in use returns when
+/// it is touched, without reading the disk.
+pub fn release_startup_memory() {
+    // SAFETY: the pseudo handle is always valid, and these sizes ask Windows to trim. Failure is harmless.
+    let _ = unsafe { SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX) };
 }
 
 fn round_corners(window: HWND) {

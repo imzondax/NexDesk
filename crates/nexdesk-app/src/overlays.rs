@@ -86,13 +86,19 @@ fn choices(query: &str) -> Vec<Choice> {
             .iter()
             .filter(|c| c.id.is_some_and(|id| !ids.contains(&id)));
         let mut last_section = None;
+        let mut end = 8.0;
         let choice = |(tab, connection): (Option<usize>, Option<&Connection>)| {
             let connection = connection?;
             let hits = fuzzy(query, &connection.name)
                 .or_else(|| fuzzy(query, &connection.host).map(|_| Vec::new()))?;
+            let id = connection.id? as i32;
             let first = last_section.replace(tab.is_some()) != Some(tab.is_some());
+            // The first one has the heading of its section above it.
+            let y = end + if first { 32.0 } else { 0.0 };
+            end = y + 44.0;
             Some(Choice {
-                id: connection.id? as i32,
+                y,
+                id,
                 first_session: first && tab.is_some(),
                 first_saved: first && tab.is_none(),
                 name: ModelRc::new(VecModel::from(parts(&connection.name, &hits))),

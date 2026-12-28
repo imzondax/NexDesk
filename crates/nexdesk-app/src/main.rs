@@ -1,6 +1,7 @@
 // NexDesk, KG Tech
 #![windows_subsystem = "windows"]
 
+mod backdrop;
 mod host;
 mod overlays;
 mod sessions;
@@ -16,7 +17,8 @@ use slint::{ComponentHandle, Global, Model, ModelRc, SharedString, VecModel, Wea
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
-use std::sync::mpsc::Sender;
+use std::sync::mpsc::{Receiver, Sender};
+use std::time::Duration;
 use ui::{App, Form, Group, Item, MainWindow, Popup, Problem, Tokens};
 use windows::Win32::Globalization::GetUserDefaultUILanguage;
 use windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
@@ -45,6 +47,7 @@ struct State {
     rows: Rc<VecModel<Item>>,
     top: Rc<VecModel<Item>>,
     commands: Option<Sender<Command>>,
+    replies: Option<Receiver<Reply>>,
 }
 
 thread_local! {
@@ -58,6 +61,14 @@ fn send(command: Command) {
             let _ = commands.send(command);
         }
     });
+}
+
+/// Handles what the worker has answered so far.
+fn take_replies() {
+    let next = || STATE.with_borrow(|s| s.replies.as_ref()?.try_recv().ok());
+    while let Some(reply) = next() {
+        with_window(|window| handle(window, reply));
+    }
 }
 
 fn with_window(f: impl FnOnce(&MainWindow)) {
@@ -365,7 +376,7 @@ fn attach() {
             });
             shortcuts::listen(press);
         } else {
-            slint::Timer::single_shot(std::time::Duration::from_millis(1), attach);
+            slint::Timer::single_shot(Duration::from_millis(1), attach);
         }
     });
 }
@@ -378,12 +389,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Groups the window with its Start menu shortcut. Only looks change if it fails.
     // SAFETY: passes a static string.
     let _ = unsafe { SetCurrentProcessExplicitAppUserModelID(w!("no.kgtech.nexdesk")) };
-    let window = MainWindow::new()?;
-    let weak = window.as_weak();
-    let commands = worker::start(move |reply| {
-        // Fails only while the app is closing, when nobody needs the reply.
-        let _ = weak.upgrade_in_event_loop(move |window| handle(&window, reply));
+    // Reads the connections while the window is made.
+    let (commands, replies) = worker::start(|| {
+        // Fails while the app starts, which looks for replies itself, and while it closes.
+        let _ = slint::invoke_from_event_loop(take_replies);
     });
+    let window = MainWindow::new()?;
     let app = window.global::<App>();
     STATE.with_borrow_mut(|s| {
         s.window = Some(window.as_weak());
@@ -394,6 +405,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
     app.set_version(env!("CARGO_PKG_VERSION").into());
     app.set_licences(include_str!("../licences.txt").into());
+    Tokens::get(&window).on_glow(backdrop::picture);
     apply_look(&window);
 
     app.on_filter_changed(|| with_window(show_list));
@@ -458,8 +470,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
     window.window().on_close_requested(sessions::close_all);
 
+    // Usually here already, and then the window opens with its list. Otherwise it follows later.
+    if let Ok(reply) = replies.recv_timeout(Duration::from_millis(100)) {
+        handle(&window, reply);
+    }
+    STATE.with_borrow_mut(|s| s.replies = Some(replies));
     window.show()?;
     attach();
+    slint::Timer::single_shot(Duration::from_millis(500), host::release_startup_memory);
     slint::run_event_loop()?;
     Ok(())
 }

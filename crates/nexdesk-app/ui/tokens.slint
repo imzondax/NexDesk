@@ -33,7 +33,8 @@ export global Tokens {
     out property <color> shadow: dark ? rgba(0, 0, 0, 0.45) : rgba(10, 34, 44, 0.25);
 
     out property <color> backdrop: glass ? (dark ? #141b1f : #e2ebee) : (dark ? #12181b : #e2ebee);
-    out property <image> glow: dark ? @image-url("backdrop-dark.svg") : @image-url("backdrop-light.svg");
+    // Drawn in backdrop.rs.
+    pure callback glow(dark: bool) -> image;
 
     out property <length> control: 12px;
     out property <length> card: 18px;

@@ -4,7 +4,7 @@ use nexdesk_core::{Connection, Storage, StorageError};
 use nexdesk_credentials::{CredentialError, CredentialStore, WindowsStore};
 use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
-use std::sync::mpsc::{Sender, channel};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{SystemTime, UNIX_EPOCH};
 use thiserror::Error;
 
@@ -128,12 +128,18 @@ fn run(
 }
 
 /// Loads the list at once, then handles commands until every sender is gone.
-pub fn start(reply: impl Fn(Reply) + Send + 'static) -> Sender<Command> {
+pub fn start(replied: impl Fn() + Send + 'static) -> (Sender<Command>, Receiver<Reply>) {
     let (sender, receiver) = channel();
+    let (replies, answers) = channel();
     let _ = sender.send(Command::Load);
     std::thread::spawn(move || {
         let logins = WindowsStore::default();
         let mut storage = None;
+        let reply = |reply| {
+            // Fails only while the app is closing, when nobody needs the reply.
+            let _ = replies.send(reply);
+            replied();
+        };
         while let Ok(command) = receiver.recv() {
             // Reopened on the next command if it failed, for example because the file was locked.
             if storage.is_none() {
@@ -147,7 +153,7 @@ pub fn start(reply: impl Fn(Reply) + Send + 'static) -> Sender<Command> {
             }
         }
     });
-    sender
+    (sender, answers)
 }
 
 #[cfg(test)]

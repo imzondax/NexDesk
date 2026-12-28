@@ -9,6 +9,8 @@ export struct Part { text: string, hit: bool }
 
 export struct Choice {
     id: int,
+    // Its place in the list.
+    y: length,
     // Set on the first choice of a section.
     first-session: bool,
     first-saved: bool,
@@ -72,51 +74,61 @@ export component QuickSwitch inherits Window {
             }
             Divider { }
             list := Flickable {
-                height: min(420px, rows.preferred-height);
-                content-height: rows.preferred-height;
+                // Each choice is 44 high, and the first of a section has a 32 high heading above it.
+                property <length> end: root.choices.length == 0 ? 52px : root.choices[root.choices.length - 1].y + 44px;
+                property <int> count: min(root.choices.length, 13);
+                property <int> first: max(0, min(root.choices.length - self.count, floor((-self.content-y - 72px) / 44px)));
+                height: min(420px, self.content-height);
+                content-height: self.end + 8px;
                 public function show() {
-                    // Rows are 44 high, and each section starts with a 32 high heading.
-                    if (root.selected * 44px + self.content-y < 0px) {
-                        self.content-y = -root.selected * 44px;
-                    } else if ((root.selected + 1) * 44px + 80px + self.content-y > self.height) {
-                        self.content-y = max(self.height - self.content-height, self.height - (root.selected + 1) * 44px - 80px);
+                    if (root.selected == 0) {
+                        self.content-y = 0px;
+                    } else if (root.choices[root.selected].y + self.content-y < 8px) {
+                        self.content-y = 8px - root.choices[root.selected].y;
+                    } else if (root.choices[root.selected].y + 52px + self.content-y > self.height) {
+                        self.content-y = self.height - root.choices[root.selected].y - 52px;
                     }
                 }
-                rows := VerticalLayout {
-                    padding: 8px;
-                    for choice[i] in root.choices: VerticalLayout {
-                        if choice.first-session || choice.first-saved: Note {
-                            text: "   " + (choice.first-session ? @tr("Open sessions") : @tr("Saved connections"));
-                            font-weight: 600;
-                            height: 32px;
-                            vertical-alignment: center;
-                        }
-                        Press {
-                            label: choice.plain-name;
-                            tab-stop: false;
-                            height: 44px;
-                            border-radius: 14px;
-                            background: i == root.selected ? Tokens.accent-soft : self.hover ? Tokens.hover : transparent;
-                            clicked => { root.pick(choice.id); }
+                // Only the choices on screen exist. Scrolling reuses them for others.
+                for slot in list.count: row := Rectangle {
+                    property <int> index: list.first + slot;
+                    property <Choice> choice: root.choices[self.index];
+                    if row.choice.first-session || row.choice.first-saved: Note {
+                        x: 8px;
+                        y: row.choice.y - 32px;
+                        text: "   " + (row.choice.first-session ? @tr("Open sessions") : @tr("Saved connections"));
+                        font-weight: 600;
+                        height: 32px;
+                        vertical-alignment: center;
+                    }
+                    Press {
+                        x: 8px;
+                        y: row.choice.y;
+                        width: row.width - 16px;
+                        label: row.choice.plain-name;
+                        tab-stop: false;
+                        height: 44px;
+                        border-radius: 14px;
+                        background: row.index == root.selected ? Tokens.accent-soft : self.hover ? Tokens.hover : transparent;
+                        clicked => { root.pick(row.choice.id); }
+                        HorizontalLayout {
+                            padding-left: 14px;
+                            padding-right: 14px;
+                            spacing: 12px;
+                            VerticalLayout { alignment: center; Dot { status: row.choice.status; } }
                             HorizontalLayout {
-                                padding-left: 14px;
-                                padding-right: 14px;
-                                spacing: 12px;
-                                VerticalLayout { alignment: center; Dot { status: choice.status; } }
-                                HorizontalLayout {
-                                    for part in choice.name: VerticalLayout {
-                                        alignment: center;
-                                        Label { text: part.text; color: part.hit ? Tokens.accent-text : Tokens.text; font-weight: part.hit ? 700 : 400; }
-                                        Rectangle { height: 1px; background: part.hit ? Tokens.accent-text : transparent; }
-                                    }
+                                for part in row.choice.name: VerticalLayout {
+                                    alignment: center;
+                                    Label { text: part.text; color: part.hit ? Tokens.accent-text : Tokens.text; font-weight: part.hit ? 700 : 400; }
+                                    Rectangle { height: 1px; background: part.hit ? Tokens.accent-text : transparent; }
                                 }
-                                Label { text: choice.host; font-family: Tokens.mono; font-size: 12.5px; color: Tokens.text-2; horizontal-stretch: 1; min-width: 0px; }
-                                if choice.keys != "": VerticalLayout { alignment: center; Keys { text: choice.keys; } }
                             }
+                            Label { text: row.choice.host; font-family: Tokens.mono; font-size: 12.5px; color: Tokens.text-2; horizontal-stretch: 1; min-width: 0px; }
+                            if row.choice.keys != "": VerticalLayout { alignment: center; Keys { text: row.choice.keys; } }
                         }
                     }
-                    if root.choices.length == 0: Note { text: @tr("No connections match."); height: 44px; vertical-alignment: center; }
                 }
+                if root.choices.length == 0: Note { x: 8px; y: 8px; text: @tr("No connections match."); height: 44px; vertical-alignment: center; }
             }
             Divider { }
             HorizontalLayout {

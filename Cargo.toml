@@ -4,10 +4,14 @@ members = ["crates/*"]
 exclude = ["spike"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 authors = ["KG Tech"]
 publish = false
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
 
 [workspace.lints.clippy]
 undocumented_unsafe_blocks = "deny"
