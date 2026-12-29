@@ -10,7 +10,7 @@ Signing in can take over a session that is already open on that server.
 2. [ ] Connect and sign in without "remember me". The desktop appears; typing and mouse work.
 3. [ ] Disconnect and connect with "remember me", then once more. The last time you are not asked.
 4. [ ] Edit the connection: "Password saved" is shown. "Replace" asks again, "Forget password" removes it.
-5. [ ] Connect to a server with an unknown certificate. Windows warns first, and the toolbar then says "Certificate not verified".
+5. [ ] Connect to a server with an unknown certificate. Windows warns first, and the toolbar then says "Certificate not verified". A server with a certificate that Windows trusts gives no warning and says "Certificate verified".
 
 ## Sessions
 

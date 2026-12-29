@@ -31,6 +31,8 @@ const WM_CTRL_ALT_DEL: u32 = WM_APP + 6;
 /// The server's screen is there. Its user may still have to answer something before signing in.
 const WM_CONNECTED: u32 = WM_APP + 7;
 const WM_LEAVE_FULL_SCREEN: u32 = WM_APP + 8;
+/// The control could not verify the certificate. Also sent when the user has turned the warning off.
+const WM_WARNED: u32 = WM_APP + 9;
 
 const TIMER_RESIZE: usize = 1;
 const TIMER_CLOSE: usize = 2;
@@ -123,6 +125,7 @@ struct Host {
     on_event: Box<dyn Fn(Event) + Send>,
     follow_window: bool,
     connected: bool,
+    warned: bool,
     logged_in: bool,
     /// What the control was last told, to skip telling it again.
     full: bool,
@@ -183,6 +186,7 @@ fn run(
                 on_event,
                 follow_window: target.resolution.is_none(),
                 connected: false,
+                warned: false,
                 logged_in: false,
                 full: false,
                 size: None,
@@ -560,6 +564,7 @@ impl IDispatch_Impl for Events_Impl {
                 arg.unwrap_or(0) as u32 as usize,
             ),
             9 => post(self.window, WM_LEAVE_FULL_SCREEN, 0),
+            18 => post(self.window, WM_WARNED, 0),
             17 | 34 => post(self.window, WM_RECONNECT, 1),
             33 => post(self.window, WM_RECONNECT, 0),
             _ => {}
@@ -693,11 +698,12 @@ fn notify(event: Event) {
     with_host(|h| (h.on_event)(event));
 }
 
-/// 0 means that nothing vouched for the server: no trusted certificate and no Kerberos.
+/// The control also calls a server authenticated when the user accepted its certificate anyway.
 fn is_verified() -> bool {
-    let Some(control) = with_host(|h| h.control.clone()) else {
+    let Some((control, false)) = with_host(|h| (h.control.clone(), h.warned)) else {
         return false;
     };
+    // 0 means that nothing vouched for the server: no trusted certificate and no Kerberos.
     get_object(&control, "AdvancedSettings9")
         .and_then(|settings| get(&settings, "AuthenticationType"))
         .and_then(|kind| u32::try_from(&kind))
@@ -783,6 +789,9 @@ extern "system" fn wndproc(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> 
             notify(Event::Connected {
                 verified: is_verified(),
             });
+        }
+        WM_WARNED => {
+            with_host(|h| h.warned = true);
         }
         WM_LOGGED_IN => {
             with_host(|h| h.logged_in = true);
