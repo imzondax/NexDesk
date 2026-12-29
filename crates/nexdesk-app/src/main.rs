@@ -609,6 +609,7 @@ fn press(shortcut: Shortcut) {
             Shortcut::Step(by) => sessions::step(window, by),
             Shortcut::QuickSwitch => overlays::toggle_quick_switch(window),
             Shortcut::FullScreen => sessions::toggle_full(window),
+            Shortcut::CloseTab => sessions::close_shown(window),
         }
     });
 }

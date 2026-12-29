@@ -20,6 +20,29 @@ component Row inherits HorizontalLayout {
     }
 }
 
+component ShortcutList inherits Rectangle {
+    in property <[{ title: string, keys: string }]> shortcuts;
+    border-radius: Tokens.card;
+    border-width: 1px;
+    border-color: Tokens.edge;
+    background: Tokens.surface;
+    VerticalLayout {
+        for shortcut[i] in root.shortcuts: VerticalLayout {
+            if i > 0: Divider { }
+            HorizontalLayout {
+                height: 44px;
+                padding-left: 18px;
+                padding-right: 18px;
+                Label { text: shortcut.title; width: 60%; }
+                HorizontalLayout {
+                    alignment: start;
+                    VerticalLayout { alignment: center; Keys { text: shortcut.keys; } }
+                }
+            }
+        }
+    }
+}
+
 export component Settings inherits Page {
     VerticalLayout {
         width: root.visible-width;
@@ -94,31 +117,33 @@ export component Settings inherits Page {
                     spacing: 12px;
                     Heading { text: @tr("Shortcuts"); }
                     Note { text: @tr("These also work while a remote session has the keyboard."); font-size: 14px; }
-                    Rectangle {
-                        border-radius: Tokens.card;
-                        border-width: 1px;
-                        border-color: Tokens.edge;
-                        background: Tokens.surface;
-                        VerticalLayout {
-                            for shortcut[i] in [
-                                { title: @tr("Next session"), keys: "Ctrl+Tab" },
-                                { title: @tr("Go to session 1–9"), keys: "Ctrl+1–9" },
-                                { title: @tr("Switch to session or connection"), keys: "Ctrl+Shift+Space" },
-                                { title: @tr("Full screen on or off"), keys: "Ctrl+Alt+Break" },
-                            ]: VerticalLayout {
-                                if i > 0: Divider { }
-                                HorizontalLayout {
-                                    height: 44px;
-                                    padding-left: 18px;
-                                    padding-right: 18px;
-                                    Label { text: shortcut.title; width: 60%; }
-                                    HorizontalLayout {
-                                        alignment: start;
-                                        VerticalLayout { alignment: center; Keys { text: shortcut.keys; } }
-                                    }
-                                }
-                            }
-                        }
+                    ShortcutList {
+                        shortcuts: [
+                            { title: @tr("Next session"), keys: "Ctrl+Tab" },
+                            { title: @tr("Go to session 1–9"), keys: "Ctrl+1–9" },
+                            { title: @tr("Switch to session or connection"), keys: "Ctrl+Shift+Space" },
+                            { title: @tr("Full screen on or off"), keys: "Ctrl+Alt+Break" },
+                        ];
+                    }
+                }
+                VerticalLayout {
+                    spacing: 12px;
+                    Heading { text: @tr("Shortcuts in terminals"); }
+                    ShortcutList {
+                        shortcuts: [
+                            { title: @tr("Copy"), keys: "Ctrl+Shift+C" },
+                            { title: @tr("Paste"), keys: "Ctrl+Shift+V" },
+                            { title: @tr("Select all"), keys: "Ctrl+Shift+A" },
+                            { title: @tr("Larger or smaller text"), keys: "Ctrl++ / Ctrl+-" },
+                            { title: @tr("Normal text size"), keys: "Ctrl+0" },
+                            { title: @tr("Scroll one line"), keys: "Ctrl+Shift+↑ / ↓" },
+                            { title: @tr("Scroll one page"), keys: "Shift+PgUp / PgDn" },
+                            { title: @tr("Go to the top or bottom"), keys: "Ctrl+Shift+Home / End" },
+                            { title: @tr("Clear what has scrolled away"), keys: "Ctrl+Shift+K" },
+                            { title: @tr("Open another connection"), keys: "Ctrl+Shift+T" },
+                            { title: @tr("Close the tab"), keys: "Ctrl+Shift+W" },
+                            { title: @tr("Full screen on or off"), keys: "F11" },
+                        ];
                     }
                 }
                 VerticalLayout {

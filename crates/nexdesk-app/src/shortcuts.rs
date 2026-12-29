@@ -1,7 +1,7 @@
 // NexDesk, KG Tech
 //! Shortcuts that also work while a remote session has the keyboard.
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
@@ -16,6 +16,7 @@ pub enum Shortcut {
     Step(isize),
     QuickSwitch,
     FullScreen,
+    CloseTab,
 }
 
 const WM_GO_FIRST: u32 = WM_APP;
@@ -29,15 +30,26 @@ struct Listener {
 static HELD: AtomicU32 = AtomicU32::new(0);
 /// The hook's thread, once it runs.
 static HOOK_THREAD: AtomicU32 = AtomicU32::new(0);
+/// A terminal is on screen. A remote desktop gets its keys itself, and a terminal has no use for them.
+pub static TERMINAL: AtomicBool = AtomicBool::new(false);
 static LISTENER: OnceLock<Listener> = OnceLock::new();
 
 /// Alt must be up, except for Ctrl+Alt+Break: AltGr reports as Ctrl+Alt and types @ £ $ on
 /// Norwegian keyboards.
-fn shortcut(key: VIRTUAL_KEY, ctrl: bool, shift: bool, alt: bool) -> Option<Shortcut> {
+fn shortcut(
+    key: VIRTUAL_KEY,
+    ctrl: bool,
+    shift: bool,
+    alt: bool,
+    terminal: bool,
+) -> Option<Shortcut> {
     match key {
+        VK_F11 if terminal && !ctrl && !shift && !alt => Some(Shortcut::FullScreen),
         VK_CANCEL if ctrl && alt => Some(Shortcut::FullScreen),
         _ if !ctrl || alt => None,
         VK_TAB => Some(Shortcut::Step(if shift { -1 } else { 1 })),
+        VK_T if shift && terminal => Some(Shortcut::QuickSwitch),
+        VK_W if shift && terminal => Some(Shortcut::CloseTab),
         VK_SPACE if shift => Some(Shortcut::QuickSwitch),
         VIRTUAL_KEY(n @ 0x31..=0x39) if !shift => Some(Shortcut::Tab(usize::from(n - 0x31))),
         _ => None,
@@ -78,7 +90,8 @@ extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                 down(VK_MENU),
             )
         };
-        let shortcut = shortcut(key, ctrl, shift, alt).filter(|_| thread == listener.ui_thread);
+        let shortcut = shortcut(key, ctrl, shift, alt, TERMINAL.load(Relaxed))
+            .filter(|_| thread == listener.ui_thread);
         let down = matches!(w.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
         let (held, keep, act) = react(HELD.load(Relaxed), key.0.into(), down, shortcut);
         HELD.store(held, Relaxed);
@@ -160,7 +173,22 @@ mod tests {
     }
 
     #[test]
+    fn a_remote_desktop_keeps_the_keys_of_terminals() {
+        for (key, ctrl, act) in [
+            (VK_F11, false, Shortcut::FullScreen),
+            (VK_T, true, Shortcut::QuickSwitch),
+            (VK_W, true, Shortcut::CloseTab),
+        ] {
+            assert_eq!(shortcut(key, ctrl, ctrl, false, true), Some(act));
+            assert_eq!(shortcut(key, ctrl, ctrl, false, false), None);
+            // Ctrl+T and Ctrl+W mean something in a shell.
+            assert_eq!(shortcut(key, true, false, false, true), None);
+        }
+    }
+
+    #[test]
     fn leaves_altgr_and_plain_keys_alone() {
+        let shortcut = |key, ctrl, shift, alt| shortcut(key, ctrl, shift, alt, false);
         let two = VIRTUAL_KEY(0x32);
         assert_eq!(shortcut(two, true, false, false), Some(Shortcut::Tab(1)));
         assert_eq!(shortcut(two, true, false, true), None); // AltGr+2 types @

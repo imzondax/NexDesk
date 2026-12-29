@@ -48,6 +48,23 @@ remote desktop control that is built into Windows, and adds tabs, saved connecti
 
 They also work while a remote session has the keyboard. In full screen, Alt+Tab and the Windows key go to the server.
 
+Terminals use the same keys as Windows Terminal:
+
+| Shortcut | What it does |
+| --- | --- |
+| Ctrl+Shift+C, Ctrl+Insert | Copy. Ctrl+C also copies when text is selected |
+| Ctrl+Shift+V, Shift+Insert, Ctrl+V | Paste |
+| Ctrl+Shift+A | Select all |
+| Ctrl+Plus, Ctrl+Minus, Ctrl+mouse wheel | Larger or smaller text |
+| Ctrl+0 | Normal text size |
+| Ctrl+Shift+Up, Ctrl+Shift+Down | Scroll one line |
+| Shift+Page Up, Shift+Page Down (also with Ctrl) | Scroll one page |
+| Ctrl+Shift+Home, Ctrl+Shift+End | Go to the top or bottom |
+| Ctrl+Shift+K | Clear what has scrolled away |
+| Ctrl+Shift+T | Open another connection |
+| Ctrl+Shift+W | Close the tab |
+| F11 | Full screen on or off |
+
 ## Install
 
 1. Download `NexDesk-<version>-setup.exe` from [Releases](https://github.com/imzondax/NexDesk/releases).

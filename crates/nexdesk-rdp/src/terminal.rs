@@ -26,6 +26,7 @@ use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::DataExchange::*;
 use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
 use windows::Win32::System::Ole::CF_UNICODETEXT;
+use windows::Win32::System::SystemServices::MK_CONTROL;
 use windows::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
@@ -36,6 +37,9 @@ use windows::core::{Owned, PCWSTR, w};
 const WM_CHANGED: u32 = WM_APP + 20;
 /// The program or the connection ended, with its exit code in WPARAM.
 const WM_EXITED: u32 = WM_APP + 21;
+
+/// The usual height of the text, before scaling.
+const TEXT_SIZE: i32 = 14;
 
 const TIMER_DRAW: usize = 1;
 const TIMER_TICK: usize = 2;
@@ -130,6 +134,8 @@ impl EventListener for Listener {
 /// Regular, bold, italic and bold italic, and the size of one letter.
 struct Fonts {
     dpi: u32,
+    /// The height of the text, before scaling.
+    size: i32,
     all: [Owned<HFONT>; 4],
     width: i32,
     height: i32,
@@ -242,7 +248,7 @@ fn start(
         input: Arc::default(),
         changed: Arc::default(),
     };
-    let fonts = Fonts::new(window)?;
+    let fonts = Fonts::new(window, TEXT_SIZE)?;
     let (width, height) = client_size(window);
     let size = fonts.grid(width, height);
     let config = Config {
@@ -341,14 +347,14 @@ fn client_size(window: HWND) -> (i32, i32) {
 }
 
 impl Fonts {
-    fn new(window: HWND) -> windows::core::Result<Self> {
+    fn new(window: HWND, size: i32) -> windows::core::Result<Self> {
         // SAFETY: the DC is released below, and the fonts are deleted by `Owned`.
         unsafe {
             let dpi = GetDpiForWindow(window);
             let font = |face: PCWSTR, bold: bool, italic: bool| {
                 let weight = if bold { FW_BOLD } else { FW_NORMAL };
                 Owned::new(CreateFontW(
-                    -(14 * dpi as i32 / 96),
+                    -(size * dpi as i32 / 96),
                     0,
                     0,
                     0,
@@ -381,16 +387,17 @@ impl Fonts {
                 font(face, true, true),
             ];
             SelectObject(dc, (*all[0]).into());
-            let mut size = SIZE::default();
-            let measured = GetTextExtentPoint32W(dc, &[u16::from(b'0')], &mut size).ok();
+            let mut cell = SIZE::default();
+            let measured = GetTextExtentPoint32W(dc, &[u16::from(b'0')], &mut cell).ok();
             SelectObject(dc, old);
             ReleaseDC(Some(window), dc);
             measured?;
             Ok(Self {
                 dpi,
+                size,
                 all,
-                width: size.cx.max(1),
-                height: size.cy.max(1),
+                width: cell.cx.max(1),
+                height: cell.cy.max(1),
             })
         }
     }
@@ -482,11 +489,33 @@ fn key_down(window: HWND, key: VIRTUAL_KEY) -> bool {
         return false;
     }
     let plain_ctrl = ctrl && !alt;
+    let both = plain_ctrl && shift;
+    // The usual keys of Windows Terminal, and of xterm for Shift with Page Up and Page Down.
     match key {
         // Without a selection Ctrl+C stops the program, as everywhere.
         VK_C if plain_ctrl && (copy(window) || shift) => {}
         VK_V if plain_ctrl => paste(window),
+        VK_INSERT if plain_ctrl && !shift && copy(window) => {}
         VK_INSERT if shift && !ctrl && !alt => paste(window),
+        VK_A if both => {
+            with(|t| select_all(&mut *t.term.lock()));
+            redraw(window);
+        }
+        VK_K if both => {
+            with(|t| t.term.lock().grid_mut().clear_history());
+            redraw(window);
+        }
+        VK_UP if both => scroll(window, Scroll::Delta(1)),
+        VK_DOWN if both => scroll(window, Scroll::Delta(-1)),
+        VK_PRIOR if both => scroll(window, Scroll::PageUp),
+        VK_NEXT if both => scroll(window, Scroll::PageDown),
+        VK_HOME if both => scroll(window, Scroll::Top),
+        VK_END if both => scroll(window, Scroll::Bottom),
+        // With Shift too, because + needs it on some keyboards.
+        VK_OEM_PLUS | VK_ADD if plain_ctrl => zoom(window, 1),
+        // Ctrl+Shift+- is undo in many shells.
+        VK_OEM_MINUS | VK_SUBTRACT if plain_ctrl && !shift => zoom(window, -1),
+        VK_0 | VK_NUMPAD0 if plain_ctrl && !shift => set_text_size(window, TEXT_SIZE),
         VK_PRIOR if shift && !ctrl && !alt => scroll(window, Scroll::PageUp),
         VK_NEXT if shift && !ctrl && !alt => scroll(window, Scroll::PageDown),
         _ => match key_text(
@@ -518,6 +547,39 @@ fn write(window: HWND, text: String) {
 fn scroll(window: HWND, scroll: Scroll) {
     with(|t| t.term.lock().scroll_display(scroll));
     redraw(window);
+}
+
+fn set_text_size(window: HWND, size: i32) {
+    if let Ok(fonts) = Fonts::new(window, size.clamp(6, 72)) {
+        let (width, height) = client_size(window);
+        with(|t| {
+            t.fonts = fonts;
+            t.resize(width, height);
+        });
+        redraw(window);
+    }
+}
+
+/// One step changes the height by 2, because 1 often gives the same width.
+fn zoom(window: HWND, steps: i32) {
+    if let Some(size) = with(|t| t.fonts.size) {
+        set_text_size(window, size + 2 * steps);
+    }
+}
+
+/// Everything from the oldest line to the last one with text.
+fn select_all<T: EventListener>(term: &mut Term<T>) {
+    let (first, last) = (term.topmost_line(), term.bottommost_line());
+    let lines = (first.0..=last.0).rev().map(Line);
+    let last = lines
+        .into_iter()
+        .find(|line| !term.grid()[*line].is_clear());
+    term.selection = last.map(|last| {
+        let start = Point::new(first, Column(0));
+        let mut all = Selection::new(SelectionType::Simple, start, Side::Left);
+        all.update(Point::new(last, term.last_column()), Side::Right);
+        all
+    });
 }
 
 fn redraw(window: HWND) {
@@ -1099,14 +1161,8 @@ extern "system" fn wndproc(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> 
             redraw(window);
         }
         WM_DPICHANGED_AFTERPARENT => {
-            if let Ok(fonts) = Fonts::new(window) {
-                let (width, height) = client_size(window);
-                with(|t| {
-                    t.fonts = fonts;
-                    t.resize(width, height);
-                });
-                redraw(window);
-            }
+            let size = with(|t| t.fonts.size);
+            set_text_size(window, size.unwrap_or(TEXT_SIZE));
         }
         WM_CHANGED => changed(window),
         WM_TIMER if w.0 == TIMER_DRAW => {
@@ -1163,8 +1219,19 @@ extern "system" fn wndproc(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> 
             }
         }
         WM_MOUSEWHEEL => {
-            with(|t| t.wheel((w.0 >> 16) as i16 as i32));
-            redraw(window);
+            let delta = (w.0 >> 16) as i16 as i32;
+            if w.0 as u32 & MK_CONTROL.0 != 0 {
+                let steps = with(|t| {
+                    t.wheel += delta;
+                    let steps = t.wheel / WHEEL_DELTA as i32;
+                    t.wheel %= WHEEL_DELTA as i32;
+                    steps
+                });
+                zoom(window, steps.unwrap_or(0));
+            } else {
+                with(|t| t.wheel(delta));
+                redraw(window);
+            }
         }
         WM_EXITED => {
             with(|t| t.exit = Some(w.0 as i32));
@@ -1242,6 +1309,18 @@ mod tests {
             drop_blank_history(&mut term);
             assert_eq!(term.history_size(), left, "{text:?}");
         }
+    }
+
+    #[test]
+    fn selects_what_has_scrolled_away_too() {
+        let mut term = Term::new(Config::default(), &TermSize::new(10, 3), VoidListener);
+        select_all(&mut term);
+        assert_eq!(term.selection_to_string(), None);
+        let mut parser: Processor = Processor::new();
+        parser.advance(&mut term, b"one\r\ntwo\r\nthree\r\nfour\r\n");
+        select_all(&mut term);
+        let text = term.selection_to_string().unwrap();
+        assert_eq!(text.trim_end(), "one\ntwo\nthree\nfour");
     }
 
     #[test]

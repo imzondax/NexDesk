@@ -551,3 +551,30 @@ msgstr "{} er ikke kryptert. Andre på nettverket kan lese alt du skriver, også
 
 msgid "The device did not answer. Check that it is on and close enough. Your other sessions are not affected."
 msgstr "Enheten svarte ikke. Sjekk at den er på og nær nok. De andre øktene dine er ikke berørt."
+
+msgid "Larger or smaller text"
+msgstr "Større eller mindre tekst"
+
+msgid "Normal text size"
+msgstr "Vanlig tekststørrelse"
+
+msgid "Scroll one line"
+msgstr "Rull én linje"
+
+msgid "Scroll one page"
+msgstr "Rull én side"
+
+msgid "Go to the top or bottom"
+msgstr "Gå til toppen eller bunnen"
+
+msgid "Clear what has scrolled away"
+msgstr "Tøm det som har rullet bort"
+
+msgid "Open another connection"
+msgstr "Åpne en tilkobling til"
+
+msgid "Close the tab"
+msgstr "Lukk fanen"
+
+msgid "Shortcuts in terminals"
+msgstr "Hurtigtaster i terminaler"

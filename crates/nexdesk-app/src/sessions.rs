@@ -15,6 +15,7 @@ use nexdesk_rdp::{
 use slint::{CloseRequestResponse, ComponentHandle, Timer, VecModel};
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::atomic::Ordering::Relaxed;
 use std::sync::mpsc::{SyncSender, sync_channel};
 use std::time::Duration;
 use zeroize::Zeroizing;
@@ -545,6 +546,12 @@ fn closed(window: &MainWindow, id: i64, generation: u64, failure: Option<Failure
     update_view(window);
 }
 
+pub fn close_shown(window: &MainWindow) {
+    if let Some(id) = STATE.with_borrow(|s| s.sessions.shown().map(|t| t.id)) {
+        close_tab(window, id);
+    }
+}
+
 pub fn close_tab(window: &MainWindow, id: i64) {
     STATE.with_borrow_mut(|state| {
         let sessions = &mut state.sessions;
@@ -619,7 +626,10 @@ pub fn refresh_tabs(window: &MainWindow) -> Option<i64> {
         app.set_current(index.map(|i| rows[i].clone()).unwrap_or_default());
         set_rows(&sessions.model, rows);
         app.set_tab_index(index.map_or(-1, |i| i as i32));
-        sessions.shown().map(|t| t.id)
+        let shown = sessions.shown().map(|t| t.id);
+        let terminal = shown.and_then(find).is_some_and(|c| c.kind != Kind::Rdp);
+        shortcuts::TERMINAL.store(terminal, Relaxed);
+        shown
     })
 }
 

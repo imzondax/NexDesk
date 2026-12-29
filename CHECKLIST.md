@@ -44,3 +44,8 @@ Signing in can take over a session that is already open on that server.
 27. [ ] Open the same port in another program first. NexDesk says that another program is using it.
 28. [ ] Connect to real equipment with Telnet. The password is not shown while you type it, and `exit` closes the tab.
 29. [ ] Connect to a real server with Rlogin. It asks for a password or lets you in, and resizing the window works in `vim`.
+
+## Shortcuts in terminals
+
+30. [ ] In a terminal, try Ctrl+Shift+C and V, Ctrl+Plus, Ctrl+Minus and Ctrl+0, Ctrl+Shift+T and W, and F11.
+31. [ ] In a remote desktop, F11 and Ctrl+Shift+W go to the server and not to NexDesk.
