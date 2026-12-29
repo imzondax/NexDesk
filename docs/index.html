@@ -4,119 +4,237 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NexDesk: free RDP client with tabs for Windows</title>
-<meta name="description" content="NexDesk is a free RDP client and remote desktop manager for Windows 10 and 11. Keep every server in a tab, switch instantly and see which ones are online.">
+<title>NexDesk: free RDP and SSH client with tabs for Windows</title>
+<meta name="description" content="NexDesk is a free RDP client, SSH terminal and connection manager for Windows 10 and 11. Keep every server in a tab, switch instantly and see which ones are online.">
 <link rel="canonical" href="https://imzondax.github.io/NexDesk/">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://imzondax.github.io/NexDesk/">
-<meta property="og:title" content="NexDesk: free RDP client with tabs for Windows">
-<meta property="og:description" content="NexDesk is a free RDP client and remote desktop manager for Windows 10 and 11. Keep every server in a tab, switch instantly and see which ones are online.">
+<meta property="og:title" content="NexDesk: free RDP and SSH client with tabs for Windows">
+<meta property="og:description" content="Remote desktops and terminals side by side in one window. Free, for Windows 10 and 11.">
 <meta property="og:image" content="https://imzondax.github.io/NexDesk/images/social.png">
-<meta property="og:image:alt" content="NexDesk, a remote desktop manager for Windows">
+<meta property="og:image:alt" content="NexDesk with a remote desktop open, and an SSH terminal in the next tab">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:site_name" content="NexDesk">
 <meta name="twitter:card" content="summary_large_image">
 <script type="application/ld+json">
-{"@context":"https://schema.org","@type":"SoftwareApplication","name":"NexDesk","description":"NexDesk is a free RDP client and remote desktop manager for Windows 10 and 11. Keep every server in a tab, switch instantly and see which ones are online.","url":"https://imzondax.github.io/NexDesk/","image":"https://imzondax.github.io/NexDesk/images/social.png","screenshot":"https://imzondax.github.io/NexDesk/images/home-light.png","downloadUrl":"https://github.com/imzondax/NexDesk/releases","applicationCategory":"UtilitiesApplication","operatingSystem":"Windows 10, Windows 11","inLanguage":["en","nb"],"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"author":{"@type":"Organization","name":"KG Tech"}}
+{"@context":"https://schema.org","@type":"SoftwareApplication","name":"NexDesk","description":"NexDesk is a free RDP client, SSH terminal and connection manager for Windows 10 and 11. Keep every server in a tab, switch instantly and see which ones are online.","url":"https://imzondax.github.io/NexDesk/","image":"https://imzondax.github.io/NexDesk/images/social.png","screenshot":["https://imzondax.github.io/NexDesk/images/remote-desktop.webp","https://imzondax.github.io/NexDesk/images/terminal.webp"],"downloadUrl":"https://github.com/imzondax/NexDesk/releases","applicationCategory":"UtilitiesApplication","operatingSystem":"Windows 10, Windows 11","inLanguage":["en","nb"],"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"author":{"@type":"Organization","name":"KG Tech"}}
 </script>
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"VideoObject","name":"NexDesk: remote desktops and SSH terminals in tabs","description":"NexDesk opens a remote desktop, then an SSH terminal, finds a third server with quick switch, and changes between the three tabs. The servers are made up for the video.","thumbnailUrl":"https://imzondax.github.io/NexDesk/images/poster.webp","contentUrl":"https://imzondax.github.io/NexDesk/images/preview.mp4","uploadDate":"2026-12-29T00:00:00+01:00","duration":"PT33S"}
+</script>
+<link rel="preload" as="image" href="images/poster.webp" fetchpriority="high">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <style>
-:root{color-scheme:light dark;--bg:#e2ebee;--g1:#b9e0e2;--g2:#c9d5ee;--g3:#f1ddcd;--panel:rgba(255,255,255,.6);--edge:rgba(255,255,255,.85);--line:rgba(20,58,70,.15);--text:#10191c;--text2:#415056;--accent:#0b6e77;--on:#fff}
-@media(prefers-color-scheme:dark){:root{--bg:#141b1f;--g1:#17494f;--g2:#2b3658;--g3:#44332f;--panel:rgba(226,244,250,.07);--edge:rgba(235,250,255,.16);--line:rgba(225,245,250,.15);--text:#eff5f6;--text2:#b4c1c6;--accent:#62cfd4;--on:#04282b}}
-*{box-sizing:border-box}
-html{background:var(--bg)}
-body{margin:0;min-height:100vh;color:var(--text);font:17px/1.55 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;background:radial-gradient(60% 700px at 8% 0,var(--g1),transparent 70%),radial-gradient(55% 750px at 96% 60px,var(--g2),transparent 70%),radial-gradient(60% 600px at 78% 100%,var(--g3),transparent 70%),var(--bg);background-repeat:no-repeat}
-main,header,footer{max-width:1080px;margin:auto;padding:0 24px}
-header{display:flex;align-items:center;gap:12px;padding-top:20px;font-weight:600}
-header a:last-child{margin-left:auto;font-weight:400}
+:root{color-scheme:light dark;--bg:#fff;--band:#e6f1f1;--ink:#10191c;--soft:#475a61;--line:#d3e0e2;--accent:#0b6e77;--warn:#8a4b00;--deep:#07383f;--deep2:#0b5a63;--cyan:#7fe0e4}
+@media(prefers-color-scheme:dark){:root{--bg:#0d1518;--band:#122226;--ink:#eff5f6;--soft:#a9babf;--line:#26383d;--accent:#62cfd4;--warn:#f0b26a}}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
+h1,h2{font-family:"Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;font-weight:600;letter-spacing:-.02em;text-wrap:balance;margin:0}
+h1{font-size:clamp(38px,5.6vw,68px);line-height:1.04}
+h2{font-size:clamp(28px,3.2vw,40px);line-height:1.12;margin-bottom:14px}
+p{margin:0 0 14px;max-width:60ch}
 a{color:var(--accent)}
-h1{font-size:clamp(36px,6vw,60px);line-height:1.08;letter-spacing:-.02em;margin:64px 0 16px;max-width:15ch;text-wrap:balance}
-h2{font-size:28px;line-height:1.25;margin:0 0 12px;text-wrap:balance}
-p{margin:0 0 12px;max-width:62ch}
-.soft{color:var(--text2)}
-.get{display:flex;flex-wrap:wrap;align-items:center;gap:16px 28px;margin:28px 0 12px}
-.button{background:var(--accent);color:var(--on);text-decoration:none;font-weight:600;padding:14px 24px;border-radius:14px}
-.button:hover{filter:brightness(1.08)}
-.count strong{font-size:28px;line-height:1;font-variant-numeric:tabular-nums;margin-right:6px}
-:focus-visible{outline:3px solid var(--accent);outline-offset:3px;border-radius:14px}
-img{max-width:100%;height:auto;display:block}
-.shot{border-radius:14px;border:1px solid var(--edge);box-shadow:0 28px 72px rgba(10,34,44,.28)}
-section{margin:96px 0}
-.pair{display:grid;grid-template-columns:5fr 7fr;gap:48px;align-items:center}
-.pair.flip{grid-template-columns:7fr 5fr}.pair.flip>:first-child{order:2}
-@media(max-width:820px){.pair,.pair.flip{grid-template-columns:1fr;gap:24px}.pair.flip>:first-child{order:0}section{margin:64px 0}h1{margin-top:40px}}
-table{border-collapse:collapse;margin-top:16px;width:100%}
-td{padding:10px 0;border-top:1px solid var(--line)}td:last-child{text-align:right}
-kbd{font:inherit;font-size:14px;padding:2px 8px;border:1px solid var(--line);border-radius:7px;background:var(--panel);white-space:nowrap}
-.note{background:var(--panel);border:1px solid var(--edge);border-radius:20px;padding:28px}
-.note p:last-child{margin:0}
-footer{display:flex;flex-wrap:wrap;gap:16px 24px;align-items:center;padding-top:24px;padding-bottom:40px;border-top:1px solid var(--line)}
+.soft{color:var(--soft)}
+.band{padding:clamp(56px,8vw,112px) max(24px,calc(50vw - 600px))}
+.tint{background:var(--band)}
+img,video{display:block;max-width:100%;height:auto}
+.shot{border-radius:12px;box-shadow:0 0 0 1px rgba(10,40,48,.14),0 24px 60px -12px rgba(6,34,42,.35)}
+:focus-visible{outline:3px solid var(--accent);outline-offset:3px;border-radius:8px}
+
+.top{background:linear-gradient(168deg,var(--deep) 0 46%,var(--deep2) 74%,#2b8a8f 100%);color:#fff;padding-top:0;padding-bottom:clamp(40px,6vw,80px)}
+.top a:not(.button){color:#fff}
+.top :focus-visible{outline-color:var(--cyan)}
+nav{display:flex;align-items:center;gap:24px;padding:22px 0;font-weight:600}
+nav img{width:34px;height:34px;margin-right:-12px}
+nav a{font-weight:400;text-decoration:none}nav a:hover{text-decoration:underline}
+nav a:first-of-type{margin-left:auto}
+.lead{display:grid;grid-template-columns:7fr 5fr;gap:24px 64px;align-items:end;margin:clamp(28px,4vw,56px) 0 clamp(28px,3.4vw,44px)}
+.lead p{color:#d5eaec}
+.get{display:flex;flex-wrap:wrap;align-items:center;gap:14px 24px;margin:22px 0 12px}
+.button{background:#fff;color:var(--deep);text-decoration:none;font-weight:600;padding:13px 24px;border-radius:12px}
+.button:hover{background:var(--cyan)}
+.count strong{font-size:26px;line-height:1;font-variant-numeric:tabular-nums;margin-right:6px}
+.small{font-size:15px;margin:0}
+
+.film{background:#021a1e;border-radius:16px;padding:8px;box-shadow:0 0 0 1px rgba(127,224,228,.22),0 40px 90px -20px rgba(0,20,26,.65)}
+.film video{width:100%;aspect-ratio:8/5;border-radius:10px;background:#d9eaec}
+.parts{display:flex;gap:4px;padding:0 0 8px;overflow-x:auto;scrollbar-width:none}
+.parts button{flex:none;font:600 15px/1 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;color:#c3dcde;background:none;border:0;border-radius:9px;min-height:44px;padding:0 18px;cursor:pointer}
+.parts button:hover{background:rgba(255,255,255,.1);color:#fff}
+.parts button[aria-current=true]{background:var(--cyan);color:#021a1e}
+.parts :focus-visible{outline-offset:-3px}
+.parts #pause{margin-left:auto}
+.told{color:#d5eaec;font-size:15px;margin:16px 0 0;max-width:none}
+
+.pair{display:grid;grid-template-columns:4fr 8fr;gap:32px 64px;align-items:center}
+.pair.flip{grid-template-columns:8fr 4fr}.pair.flip>:first-child{order:2}
+.pair+.pair{margin-top:clamp(64px,8vw,120px)}
+.halves{display:grid;grid-template-columns:1fr 1fr;gap:40px 64px}
+.head{max-width:760px;margin-bottom:32px}
+
+table{border-collapse:collapse;width:100%}
+th,td{text-align:left;font-weight:400;padding:16px 20px 16px 0;border-top:1px solid var(--line);vertical-align:top}
+tr:last-child>*{border-bottom:1px solid var(--line)}
+th{font-weight:600;white-space:nowrap}
+td:last-child{padding-right:0;text-align:right;white-space:nowrap}
+.yes{color:var(--accent);font-weight:600}.no{color:var(--warn);font-weight:600}
+.keys td,.keys th{padding:11px 16px 11px 0;font-weight:400;white-space:normal}
+kbd{font:inherit;font-size:14px;padding:3px 9px;border:1px solid var(--line);border-bottom-width:2px;border-radius:7px;background:var(--bg);white-space:nowrap}
+.themes{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-top:36px}
+
+footer{display:flex;flex-wrap:wrap;gap:12px 28px;align-items:center;padding-block:28px;border-top:1px solid var(--line);font-size:15px}
 footer a:last-child{margin-left:auto}
+@media(max-width:820px){
+.lead,.pair,.pair.flip,.halves,.themes{grid-template-columns:minmax(0,1fr)}.pair.flip>:first-child{order:0}
+.types tr{display:grid;padding:14px 0;border-top:1px solid var(--line)}.types tr>*{border:0!important;padding:0;text-align:left;white-space:normal}
+.film{margin-inline:-14px;padding:6px}
+.parts button{padding:0 13px}
+}
+@media(max-width:480px){nav a[href^='#']{display:none}nav a:last-child{margin-left:auto}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 </style>
 </head>
 <body>
-<header><img src="icon.svg" width="36" height="36" alt=""><span>NexDesk</span><a href="https://github.com/imzondax/NexDesk">GitHub</a></header>
-<main>
-<h1>Your remote desktops, one tab away</h1>
-<p class="soft">NexDesk is a free RDP client and remote desktop manager. It keeps your Windows servers in tabs, so switching between them doesn’t mean reconnecting. For Windows 10 and 11, in English and Norwegian.</p>
-<div class="get">
-  <a class="button" id="download" href="https://github.com/imzondax/NexDesk/releases">Download for Windows</a>
-  <span class="count" id="count" hidden><strong id="number"></strong><span id="word">downloads</span></span>
-</div>
-<p class="soft"><span id="version">Early preview.</span> Signing in to real servers has had little testing so far.</p>
-<picture><source srcset="images/home-dark.png" media="(prefers-color-scheme: dark)"><img class="shot" style="margin-top:40px" src="images/home-light.png" width="1280" height="800" alt="The NexDesk start page with favourites, groups, tags and a list of servers"></picture>
+<header class="band top">
+  <nav><img src="icon.svg" alt=""><span>NexDesk</span><a href="#types">Connections</a><a href="#keys">Shortcuts</a><a href="https://github.com/imzondax/NexDesk">GitHub</a></nav>
+  <div class="lead">
+    <h1>Remote desktops and terminals in one window</h1>
+    <div>
+      <p>NexDesk is a free RDP and SSH client for Windows. Every server gets its own tab and stays connected while you work in another.</p>
+      <div class="get">
+        <a class="button" id="download" href="https://github.com/imzondax/NexDesk/releases">Download for Windows</a>
+        <span class="count" id="count" hidden><strong id="number"></strong><span id="word">downloads</span></span>
+      </div>
+      <p class="small"><span id="version">Early preview.</span> Windows 10 and 11, in English and Norwegian.</p>
+    </div>
+  </div>
+  <div class="film">
+    <div class="parts" role="group" aria-label="Parts of the video">
+      <button data-at="0" aria-current="true">Your servers</button>
+      <button data-at="2.2">Remote desktop</button>
+      <button data-at="8.6">SSH terminal</button>
+      <button data-at="20.1">Quick switch</button>
+      <button data-at="26.9">Changing tabs</button>
+      <button id="pause">Pause</button>
+    </div>
+    <video id="film" src="images/preview.mp4" poster="images/poster.webp" width="1280" height="800" muted loop playsinline preload="metadata" aria-label="NexDesk opens a remote desktop, then an SSH terminal, finds a third server with quick switch, and changes between the three tabs"></video>
+  </div>
+  <p class="told">Recorded in NexDesk 0.1.7. The servers and everything on them are made up for the video.</p>
+</header>
 
-<section class="pair">
-  <div>
-    <h2>Type two letters, press Enter</h2>
-    <p>Quick switch finds open sessions and saved connections by name or host.</p>
-    <table>
-      <tr><td>Quick switch</td><td><kbd>Ctrl+Shift+Space</kbd></td></tr>
-      <tr><td>Next session</td><td><kbd>Ctrl+Tab</kbd></td></tr>
-      <tr><td>Go to session 1–9</td><td><kbd>Ctrl+1–9</kbd></td></tr>
-      <tr><td>Full screen</td><td><kbd>Ctrl+Alt+Break</kbd></td></tr>
+<main>
+<section class="band">
+  <div class="pair">
+    <div>
+      <h2>Remote desktop for your Windows servers</h2>
+      <p>NexDesk uses the remote desktop control that is built into Windows, and adds what it lacks: tabs, saved connections and fast switching.</p>
+      <p class="soft">Share the clipboard, and your drives if you want. In full screen, Alt+Tab and the Windows key go to the server.</p>
+    </div>
+    <img class="shot" src="images/remote-desktop.webp" width="1280" height="800" loading="lazy" alt="A remote desktop in a NexDesk tab, showing a server health window with charts">
+  </div>
+  <div class="pair flip">
+    <div>
+      <h2>SSH for your Linux servers</h2>
+      <p>SSH opens in the same row of tabs. Sign in with a password or a key file. NexDesk shows the fingerprint of a new server, and stops if it changes later.</p>
+      <p class="soft">Copying, scrolling and text size work with the same keys as in Windows Terminal.</p>
+    </div>
+    <img class="shot" src="images/terminal.webp" width="1280" height="800" loading="lazy" alt="An SSH terminal in a NexDesk tab, following a web server log in colour">
+  </div>
+</section>
+
+<section class="band tint" id="types">
+  <div class="head">
+    <h2>And the switch in the basement</h2>
+    <p>Six types of connection share one list, with groups, tags and favourites. A green or red circle shows if your most used servers answer.</p>
+  </div>
+  <div class="pair" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr))">
+    <table class="types">
+      <tr><th scope="row">Remote desktop</th><td>Windows PCs and servers</td><td class="yes">Encrypted</td></tr>
+      <tr><th scope="row">SSH</th><td>Linux servers and network equipment</td><td class="yes">Encrypted</td></tr>
+      <tr><th scope="row">Serial</th><td>The console port of a switch or router</td><td class="yes">Your own cable</td></tr>
+      <tr><th scope="row">Telnet, Rlogin</th><td>Older equipment on the network</td><td class="no">Not encrypted</td></tr>
+      <tr><th scope="row">Raw</th><td>Devices that answer on a network port</td><td class="no">Not encrypted</td></tr>
+    </table>
+    <img class="shot" src="images/editor.webp" width="1280" height="800" loading="lazy" alt="Adding a connection to a switch through a serial port, with speed, data bits and parity">
+  </div>
+</section>
+
+<section class="band" id="keys">
+  <div class="pair">
+    <div>
+      <h2>Two letters and Enter</h2>
+      <p>Quick switch finds open sessions and saved connections by name or host. It also opens while a server has your keyboard.</p>
+    </div>
+    <img class="shot" src="images/quick-switch.webp" width="1280" height="800" loading="lazy" alt="Quick switch on top of a terminal, with the letters fs typed, finding FS01 File server">
+  </div>
+  <div class="halves" style="margin-top:56px">
+    <table class="keys">
+      <tr><th scope="row">Quick switch</th><td><kbd>Ctrl+Shift+Space</kbd></td></tr>
+      <tr><th scope="row">Next session</th><td><kbd>Ctrl+Tab</kbd></td></tr>
+      <tr><th scope="row">Go to session 1–9</th><td><kbd>Ctrl+1–9</kbd></td></tr>
+      <tr><th scope="row">Full screen</th><td><kbd>Ctrl+Alt+Break</kbd></td></tr>
+    </table>
+    <table class="keys">
+      <tr><th scope="row">Copy and paste in a terminal</th><td><kbd>Ctrl+Shift+C</kbd> <kbd>V</kbd></td></tr>
+      <tr><th scope="row">Text size in a terminal</th><td><kbd>Ctrl++</kbd> <kbd>Ctrl+-</kbd></td></tr>
+      <tr><th scope="row">Close a terminal</th><td><kbd>Ctrl+Shift+W</kbd></td></tr>
+      <tr><th scope="row">Full screen in a terminal</th><td><kbd>F11</kbd></td></tr>
     </table>
   </div>
-  <img class="shot" src="images/quick-switch.png" width="620" height="240" loading="lazy" alt="Quick switch with the letters sv typed, matching two servers">
 </section>
 
-<section class="pair flip">
-  <div>
-    <h2>English, og norsk</h2>
-    <p>The whole app is available in English and Norwegian bokmål. It follows the language of Windows, and you can change it in Settings.</p>
-    <p class="soft">Light and dark theme work the same way.</p>
+<section class="band tint">
+  <div class="halves">
+    <div>
+      <h2>Passwords stay with Windows</h2>
+      <p>If you choose to save a password, it goes in Windows Credential Manager. NexDesk’s own files hold none, and the app never shows a saved password again.</p>
+      <p class="soft">Malware running as your Windows user could still read saved passwords, as with any program that uses Credential Manager.</p>
+    </div>
+    <div>
+      <h2>English, og norsk</h2>
+      <p>The whole app is in English and Norwegian bokmål, with a light and a dark theme. It follows Windows, and you can change both in Settings.</p>
+    </div>
   </div>
-  <img class="shot" src="images/settings-norwegian.png" width="1280" height="800" loading="lazy" alt="NexDesk settings in Norwegian, with the dark theme">
-</section>
-
-<section class="pair">
-  <div>
-    <h2>Passwords stay with Windows</h2>
-    <p>Windows asks for your password and keeps it in Credential Manager, only if you choose to save it. NexDesk never shows it again.</p>
-    <p class="soft">Malware running as your Windows user could still read saved passwords, as with any program that uses Credential Manager.</p>
-  </div>
-  <img class="shot" src="images/editor.png" width="1280" height="800" loading="lazy" alt="Editing a connection that has a saved password">
-</section>
-
-<section class="pair" style="align-items:start">
-  <div>
-    <h2>What should NexDesk do next?</h2>
-    <p>Post your idea on the suggestion board, and vote for the ones you want most.</p>
-    <p><a href="https://github.com/imzondax/NexDesk/discussions/categories/ideas">Open the suggestion board</a></p>
-  </div>
-  <div>
-    <h2>Found a bug?</h2>
-    <p>Tell us what happened and how to make it happen again. Leave out passwords and server names, because everyone can read it.</p>
-    <p><a href="https://github.com/imzondax/NexDesk/issues/new?template=bug.yml">Report a bug</a></p>
+  <div class="themes">
+    <img class="shot" src="images/home-light.webp" width="1280" height="800" loading="lazy" alt="The list of connections in English, with the light theme">
+    <img class="shot" src="images/settings-norwegian.webp" width="1280" height="800" loading="lazy" alt="Settings in Norwegian, with the dark theme">
   </div>
 </section>
 
-<section class="note">
-  <h2>If Windows warns you</h2>
-  <p>The installer has no code-signing certificate yet, so Windows may say “Windows protected your PC”. If you downloaded it from here, choose More info, then Run anyway.</p>
-  <p class="soft">You can compare the file with the SHA-256 checksum on the <a href="https://github.com/imzondax/NexDesk/releases">release page</a>.</p>
+<section class="band">
+  <div class="halves">
+    <div>
+      <h2>Before you install</h2>
+      <p>This is an early preview. It is tested against test servers, and has had little use on real ones so far.</p>
+      <p>The installer has no code-signing certificate yet, so Windows may say “Windows protected your PC”. If you downloaded it from here, choose More info, then Run anyway.</p>
+      <p class="soft">You can compare the file with the SHA-256 checksum on the <a href="https://github.com/imzondax/NexDesk/releases">release page</a>.</p>
+    </div>
+    <div>
+      <h2>Help make it better</h2>
+      <p><a href="https://github.com/imzondax/NexDesk/discussions/categories/ideas">Suggest a feature</a>, and vote for the ones you want most.</p>
+      <p><a href="https://github.com/imzondax/NexDesk/issues/new?template=bug.yml">Report a bug</a>, and tell us how to make it happen again. Leave out passwords and server names, because everyone can read it.</p>
+    </div>
+  </div>
 </section>
 </main>
-<footer><span>© 2026 KG Tech</span><a href="https://github.com/imzondax/NexDesk/discussions/categories/ideas">Suggest a feature</a><a href="https://github.com/imzondax/NexDesk/issues/new?template=bug.yml">Report a bug</a><a href="https://slint.dev"><img src="https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-light.svg" width="110" alt="Made with Slint"></a></footer>
+<footer class="band" style="padding-block:28px"><span>© 2026 KG Tech</span><a href="https://github.com/imzondax/NexDesk">Source code on GitHub</a><a href="https://slint.dev"><picture><source srcset="https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-dark.svg" media="(prefers-color-scheme: dark)"><img src="https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-light.svg" width="110" alt="Made with Slint"></picture></a></footer>
 <script>
+{
+  const film = document.getElementById('film'), pause = document.getElementById('pause');
+  const parts = [...document.querySelectorAll('[data-at]')];
+  parts.forEach(b => b.onclick = () => { film.currentTime = +b.dataset.at + .01; film.play(); });
+  pause.onclick = () => film.paused ? film.play() : film.pause();
+  film.onplay = film.onpause = () => pause.textContent = film.paused ? 'Play' : 'Pause';
+  film.ontimeupdate = () => {
+    const now = parts.findLast(b => film.currentTime >= b.dataset.at);
+    parts.forEach(b => b.setAttribute('aria-current', b === now));
+  };
+  film.onpause();
+  // Starts by itself only for people who have not asked for less movement.
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) film.play().catch(() => {});
+}
 // Counts installer downloads in every release. Without an answer the page works as plain links.
 fetch('https://api.github.com/repos/imzondax/NexDesk/releases?per_page=100').then(r => r.ok ? r.json() : Promise.reject(r.status)).then(releases => {
   const setups = releases.flatMap(r => r.assets.filter(a => a.name.endsWith('-setup.exe')).map(a => ({...a, tag: r.tag_name})));

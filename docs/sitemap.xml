@@ -1,4 +1,19 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url><loc>https://imzondax.github.io/NexDesk/</loc></url>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1" xmlns:video="http://www.google.com/schemas/sitemap-video/1.1">
+  <url>
+    <loc>https://imzondax.github.io/NexDesk/</loc>
+    <lastmod>2026-12-29</lastmod>
+    <image:image><image:loc>https://imzondax.github.io/NexDesk/images/remote-desktop.webp</image:loc></image:image>
+    <image:image><image:loc>https://imzondax.github.io/NexDesk/images/terminal.webp</image:loc></image:image>
+    <image:image><image:loc>https://imzondax.github.io/NexDesk/images/quick-switch.webp</image:loc></image:image>
+    <image:image><image:loc>https://imzondax.github.io/NexDesk/images/editor.webp</image:loc></image:image>
+    <image:image><image:loc>https://imzondax.github.io/NexDesk/images/home-light.webp</image:loc></image:image>
+    <video:video>
+      <video:thumbnail_loc>https://imzondax.github.io/NexDesk/images/poster.webp</video:thumbnail_loc>
+      <video:title>NexDesk: remote desktops and SSH terminals in tabs</video:title>
+      <video:description>NexDesk opens a remote desktop, then an SSH terminal, and changes between them in tabs.</video:description>
+      <video:content_loc>https://imzondax.github.io/NexDesk/images/preview.mp4</video:content_loc>
+      <video:duration>33</video:duration>
+    </video:video>
+  </url>
 </urlset>

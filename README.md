@@ -1,6 +1,6 @@
-<p align="center"><img src="docs/icon.svg" width="112" alt=""></p>
-<h1 align="center">NexDesk: RDP client and remote desktop manager for Windows</h1>
-<p align="center">Free, fast and tidy. Every remote desktop session in its own tab. By KG Tech.</p>
+<p align="center"><img src="docs/icon.svg" width="96" alt=""></p>
+<h1 align="center">NexDesk: RDP and SSH client with tabs for Windows</h1>
+<p align="center">Remote desktops and terminals in one window. Free, for Windows 10 and 11, by KG Tech.</p>
 <p align="center">
   <a href="https://github.com/imzondax/NexDesk/releases"><img src="https://img.shields.io/github/downloads/imzondax/NexDesk/total?label=downloads&color=0b6e77" alt="Total downloads"></a>
   <a href="https://github.com/imzondax/NexDesk/releases"><img src="https://img.shields.io/github/v/release/imzondax/NexDesk?include_prereleases&label=version&color=0b6e77" alt="Newest version"></a>
@@ -8,18 +8,25 @@
 </p>
 <p align="center">
   <a href="https://github.com/imzondax/NexDesk/releases"><b>Download</b></a> ·
-  <a href="https://imzondax.github.io/NexDesk/"><b>Preview page</b></a> ·
+  <a href="https://imzondax.github.io/NexDesk/"><b>Preview page with video</b></a> ·
   <a href="https://github.com/imzondax/NexDesk/discussions/categories/ideas"><b>Suggest a feature</b></a> ·
   <a href="https://github.com/imzondax/NexDesk/issues/new?template=bug.yml"><b>Report a bug</b></a>
 </p>
 
-![NexDesk, a remote desktop manager for Windows, showing a list of saved RDP connections](docs/images/home-light.png)
+<p align="center"><a href="https://imzondax.github.io/NexDesk/"><img src="docs/images/preview.webp" width="960" alt="NexDesk opens a remote desktop, then an SSH terminal, finds a third server with quick switch, and changes between the three tabs"></a></p>
+<p align="center"><sub>Recorded in NexDesk 0.1.7. The servers and everything on them are made up for the video.</sub></p>
 
 > **Early preview.** The app, its shortcuts and its installer are tested automatically, but signing in to real
 > servers has had little testing so far. Please [report problems](https://github.com/imzondax/NexDesk/issues/new?template=bug.yml).
 
-NexDesk is for anyone who uses Remote Desktop Connection (mstsc) with more than one Windows PC or server. It uses the
-remote desktop control that is built into Windows, and adds tabs, saved connections and fast switching.
+NexDesk is for anyone who looks after more than one server. It uses the remote desktop control and the SSH client that
+come with Windows, and adds tabs, saved connections and fast switching.
+
+| Remote desktop | SSH terminal |
+| --- | --- |
+| [![A remote desktop in a NexDesk tab](docs/images/remote-desktop.webp)](docs/images/remote-desktop.webp) | [![An SSH terminal in a NexDesk tab](docs/images/terminal.webp)](docs/images/terminal.webp) |
+| **Your connections** | **Serial, Telnet, Rlogin and Raw** |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/home-dark.webp"><img src="docs/images/home-light.webp" alt="The list of saved connections, with online status"></picture> | [![Adding a serial connection to a switch](docs/images/editor.webp)](docs/images/editor.webp) |
 
 ## Features
 
@@ -48,7 +55,8 @@ remote desktop control that is built into Windows, and adds tabs, saved connecti
 
 They also work while a remote session has the keyboard. In full screen, Alt+Tab and the Windows key go to the server.
 
-Terminals use the same keys as Windows Terminal:
+<details>
+<summary><b>Shortcuts in terminals</b>, the same as in Windows Terminal</summary>
 
 | Shortcut | What it does |
 | --- | --- |
@@ -64,6 +72,8 @@ Terminals use the same keys as Windows Terminal:
 | Ctrl+Shift+T | Open another connection |
 | Ctrl+Shift+W | Close the tab |
 | F11 | Full screen on or off |
+
+</details>
 
 ## Install
 
