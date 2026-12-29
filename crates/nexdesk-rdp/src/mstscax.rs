@@ -825,3 +825,52 @@ extern "system" fn wndproc(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> 
     }
     LRESULT(0)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_certificate_that_windows_could_not_verify_is_noticed() {
+        // SAFETY: a hidden window of a built-in class, owned by this thread.
+        let window = unsafe {
+            CreateWindowExW(
+                Default::default(),
+                w!("Static"),
+                None,
+                WS_POPUP,
+                0,
+                0,
+                0,
+                0,
+                None,
+                None,
+                None,
+                None,
+            )
+        }
+        .unwrap();
+        let events: IMsTscAxEvents = Events {
+            window: window.0 as isize,
+        }
+        .into();
+        let mut message = MSG::default();
+        // SAFETY: 18 is OnAuthenticationWarningDisplayed and has no arguments; the rest is on this thread.
+        let noticed = unsafe {
+            events
+                .Invoke(
+                    18,
+                    &GUID::zeroed(),
+                    0,
+                    DISPATCH_METHOD,
+                    &DISPPARAMS::default(),
+                    None,
+                    None,
+                    None,
+                )
+                .unwrap();
+            PeekMessageW(&mut message, Some(window), WM_WARNED, WM_WARNED, PM_REMOVE)
+        };
+        assert!(noticed.as_bool());
+    }
+}

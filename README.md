@@ -16,7 +16,7 @@
 </p>
 
 <p align="center"><a href="https://imzondax.github.io/NexDesk/"><img src="docs/images/preview.webp" width="960" alt="NexDesk opens a remote desktop, then an SSH terminal, finds a third server with quick switch, and changes between the three tabs"></a></p>
-<p align="center"><sub>Recorded in NexDesk 0.1.7. The servers and everything on them are made up for the video.</sub></p>
+<p align="center"><sub>Recorded in NexDesk 0.1.8. The servers and everything on them are made up for the video.</sub></p>
 
 ## Built in Rust, super lightweight
 
