@@ -1,9 +1,11 @@
 <p align="center"><img src="docs/icon.svg" width="96" alt=""></p>
 <h1 align="center">NexDesk: RDP and SSH client with tabs for Windows</h1>
-<p align="center">Remote desktops and terminals in one window. Free, for Windows 10 and 11, by KG Tech.</p>
+<p align="center">Remote desktops and terminals in one window. <b>Built in Rust, super lightweight.</b><br>Free, for Windows 10 and 11, by KG Tech.</p>
 <p align="center">
   <a href="https://github.com/imzondax/NexDesk/releases"><img src="https://img.shields.io/github/downloads/imzondax/NexDesk/total?label=downloads&color=0b6e77" alt="Total downloads"></a>
   <a href="https://github.com/imzondax/NexDesk/releases"><img src="https://img.shields.io/github/v/release/imzondax/NexDesk?include_prereleases&label=version&color=0b6e77" alt="Newest version"></a>
+  <img src="https://img.shields.io/badge/built%20in-Rust-0b6e77?logo=rust" alt="Built in Rust">
+  <img src="https://img.shields.io/badge/memory-under%2015%20MB-0b6e77" alt="Memory: under 15 MB with no session open">
   <img src="https://img.shields.io/badge/language-English%20%7C%20Norsk%20bokm%C3%A5l-0b6e77" alt="Languages: English and Norwegian bokmål">
 </p>
 <p align="center">
@@ -15,6 +17,18 @@
 
 <p align="center"><a href="https://imzondax.github.io/NexDesk/"><img src="docs/images/preview.webp" width="960" alt="NexDesk opens a remote desktop, then an SSH terminal, finds a third server with quick switch, and changes between the three tabs"></a></p>
 <p align="center"><sub>Recorded in NexDesk 0.1.7. The servers and everything on them are made up for the video.</sub></p>
+
+## Built in Rust, super lightweight
+
+NexDesk is one native Windows program. There is no browser engine inside it, and no .NET or Java to install.
+
+| Memory | Processor when idle | Start | Download |
+| :---: | :---: | :---: | :---: |
+| **Under 15 MB** | **About 0%** | **0.15 seconds** | **9 MB** |
+
+<sub>NexDesk 0.1.7 on a Windows 11 PC, with 200 saved connections and no session open. Memory is what NexDesk reserves for
+itself (private bytes); it briefly uses about 45 MB in all while it starts. The first start after a restart takes longer,
+and every open session uses more.</sub>
 
 > **Early preview.** The app, its shortcuts and its installer are tested automatically, but signing in to real
 > servers has had little testing so far. Please [report problems](https://github.com/imzondax/NexDesk/issues/new?template=bug.yml).
