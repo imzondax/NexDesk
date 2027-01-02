@@ -77,3 +77,9 @@ Start with a server that nobody needs, and one where someone can press the power
 49. [ ] Open the maintenance page while a physical server is on. Its MAC address appears in the connection. Shut it down, and wake it.
 50. [ ] Use a shared login with a wrong password on three servers at once. Only one of them gets it, and the others are not tried.
 51. [ ] In an SSH session, choose Files. Send a large file and save it back: `sha256sum` is the same. Stop one halfway: nothing is left on the server.
+
+## Scan network
+
+52. [ ] Choose "Scan network" in the sidebar and press Scan. Your router, this computer and your servers are listed, and the servers have the right services.
+53. [ ] Choose SSH on a server. The editor has its address, name and MAC address. Save, and scan again: the line says what it is saved as.
+54. [ ] Start a scan and press Stop, and start one and close the dialog. NexDesk does not hang, and nothing more is added.

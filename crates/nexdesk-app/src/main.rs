@@ -7,6 +7,7 @@ mod host;
 mod maintain;
 mod overlays;
 mod reach;
+mod scan;
 mod sessions;
 mod shortcuts;
 mod update;
@@ -25,6 +26,8 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::{Receiver, Sender};
 use std::time::Duration;
 use ui::{
@@ -73,6 +76,8 @@ struct State {
     /// The servers in the question on screen.
     planned: Vec<i64>,
     files: Option<files::Dialog>,
+    /// Ends the scan that is running.
+    scan: Option<Arc<AtomicBool>>,
     settings: HashMap<String, String>,
     /// The connection in the editor, or `None` for a new one.
     editing: Option<i64>,
@@ -987,6 +992,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }));
         app.set_rows(ModelRc::from(s.rows.clone()));
         app.set_top(ModelRc::from(s.top.clone()));
+        app.set_devices(ModelRc::new(VecModel::default()));
         app.set_tabs(ModelRc::from(s.sessions.model()));
     });
     app.set_version(env!("CARGO_PKG_VERSION").into());
@@ -1006,6 +1012,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     app.on_send_files(|| with_window(files::send));
     app.on_replace_files(|yes| with_window(|w| files::replace(w, yes)));
     app.on_stop_files(files::stop);
+    app.on_open_scan(|| with_window(scan::open));
+    app.on_start_scan(|| with_window(scan::start));
+    app.on_stop_scan(|| with_window(scan::stop));
+    app.on_add_device(|device, kind| with_window(|w| scan::add(w, &device, kind)));
     app.on_begin_plan(|| with_window(maintain::begin));
     app.on_cancel_plan(|| with_window(|w| w.global::<App>().set_plan(ui::Plan::default())));
     app.on_star(|id| {
@@ -1087,6 +1097,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             // shortcut: Slint's own copies of the text are freed but not zeroed, needs a native field.
             w.global::<App>().set_password(SharedString::default());
             files::closed(w);
+            scan::stop(w);
             sessions::show_question(w);
         });
     });

@@ -3,6 +3,7 @@ import { Palette } from "std-widgets.slint";
 import { Tokens, Icons } from "tokens.slint";
 import { FilesDialog } from "files.slint";
 import { Maintain } from "maintain.slint";
+import { Scan } from "scan.slint";
 import { Button, Dot, Heading, Icon, Label, Logo, Look, NavItem, Note, Press, Status } from "controls.slint";
 import { App, Kind, Popup, PortProblem, View } from "app.slint";
 import { Home } from "home.slint";
@@ -264,10 +265,18 @@ export component MainWindow inherits Window {
                             }
                         }
                     }
-                    NavItem {
-                        label: @tr("Settings"); icon: Icons.settings; wide: root.wide;
-                        current: App.view == View.settings;
-                        clicked => { App.show(View.settings); }
+                    VerticalLayout {
+                        spacing: 2px;
+                        vertical-stretch: 0;
+                        NavItem {
+                            label: @tr("Scan network"); icon: Icons.search; wide: root.wide;
+                            clicked => { App.open-scan(); }
+                        }
+                        NavItem {
+                            label: @tr("Settings"); icon: Icons.settings; wide: root.wide;
+                            current: App.view == View.settings;
+                            clicked => { App.show(View.settings); }
+                        }
                     }
                 }
             }
@@ -379,4 +388,5 @@ export component MainWindow inherits Window {
     if App.popup == Popup.import: ImportDialog { }
     if App.popup == Popup.maintain: Maintain { }
     if App.popup == Popup.files: FilesDialog { }
+    if App.popup == Popup.scan: Scan { }
 }

@@ -938,3 +938,44 @@ msgstr "Stopp"
 
 msgid "Send files"
 msgstr "Send filer"
+
+msgid "Scan network"
+msgstr "Skann nettverket"
+
+msgid "No name"
+msgstr "Uten navn"
+
+msgid "Saved as {}"
+msgstr "Lagret som {}"
+
+msgid "Add {} with {}"
+msgstr "Legg til {} med {}"
+
+msgid "Addresses"
+msgstr "Adresser"
+
+msgid "Write it as 192.168.1.0/24, 192.168.1.1-254 or one address. At most 4096 addresses."
+msgstr "Skriv det som 192.168.1.0/24, 192.168.1.1-254 eller én adresse. Høyst 4096 adresser."
+
+msgid "Scan"
+msgstr "Skann"
+
+msgid "Looking for devices"
+msgstr "Leter etter enheter"
+
+msgid "No devices found."
+msgstr "Fant ingen enheter."
+
+msgid "Finds the devices in your network, and those that answer to remote desktop, SSH or Telnet. Only scan networks that you are allowed to."
+msgstr "Finner enhetene i nettverket ditt, og hvilke som svarer på fjernskrivebord, SSH eller Telnet. Skann bare nettverk du har lov til å skanne."
+
+msgid "Choose a service on a device to add it as a connection."
+msgstr "Velg en tjeneste på en enhet for å legge den til som tilkobling."
+
+msgid "Checked {} of {} addresses"
+msgstr "Sjekket {} av {} adresser"
+
+msgid "{n} device found. Choose a service to add it as a connection."
+msgid_plural "{n} devices found. Choose a service to add it as a connection."
+msgstr[0] "Fant {n} enhet. Velg en tjeneste for å legge den til som tilkobling."
+msgstr[1] "Fant {n} enheter. Velg en tjeneste for å legge den til som tilkobling."

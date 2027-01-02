@@ -63,6 +63,8 @@ come with Windows, and adds tabs, saved connections and fast switching.
 - **Maintain servers, with nothing installed on them.** See which servers miss updates or wait for a restart, for one or many at
   once. Restart, shut down, and wake them with Wake on LAN. Ubuntu, Debian and Proxmox are updated from NexDesk. Windows
   only lets its updates be started on the server itself, so there NexDesk opens the remote desktop.
+- **Scan your network.** Find the devices around you with name, IP and MAC address, see which ones answer to remote desktop, SSH
+  or Telnet, and add them as connections.
 - **Copy files over SSH.** Choose Files in the toolbar of an SSH session to browse the server, save its files and send yours.
 - **Share your drives, if you want.** Each connection can give the server access to this computer's drives.
 - **Shared clipboard.** Copy and paste between this computer and the server. You can turn it off for each connection.

@@ -327,7 +327,9 @@ export component Home inherits Page {
                     Label { text: App.count-all == 0 ? @tr("No connections yet.") : @tr("No connections match."); }
                     if App.count-all == 0: HorizontalLayout {
                         alignment: start;
+                        spacing: 8px;
                         Button { text: @tr("Import"); clicked => { App.choose-import(); } }
+                        Button { text: @tr("Scan network"); clicked => { App.open-scan(); } }
                     }
                     if App.count-all > 0: HorizontalLayout {
                         alignment: start;

@@ -7,7 +7,7 @@ export enum Kind { rdp, ssh, serial, telnet, rlogin, raw }
 // Why a serial port could not be opened.
 export enum PortProblem { none, missing, in-use, silent, settings }
 export enum View { home, session, settings }
-export enum Popup { none, editor, forget, about, licences, update, new-server, changed-key, group, import, maintain, files }
+export enum Popup { none, editor, forget, about, licences, update, new-server, changed-key, group, import, maintain, files, scan }
 export enum Update { unknown, checking, newest, available, downloading, failed }
 export enum Problem { none, host, username, key-file, port, gateway, jump-host, mac }
 // Why a file could not be imported.
@@ -32,6 +32,9 @@ export struct Upkeep {
 }
 
 export struct FileEntry { name: string, folder: bool }
+
+// What a scan of the network found. The kinds are those that answer, and `saved` is the connection to it.
+export struct Device { ip: string, name: string, mac: string, saved: string, kinds: [Kind] }
 
 // A line in the maintenance dialog.
 export struct Server { id: int, name: string, kind: Kind, chosen: bool, upkeep: Upkeep }
@@ -246,6 +249,18 @@ export global App {
     callback replace-files(bool);
     callback stop-files();
     pure public function files-trouble-text() -> string { return care-text(files-trouble); }
+
+    in-out property <string> scan-range;
+    in property <bool> scan-invalid;
+    in property <bool> scanning;
+    in property <int> scan-checked;
+    // 0 before the first scan.
+    in property <int> scan-total;
+    in property <[Device]> devices;
+    callback open-scan();
+    callback start-scan();
+    callback stop-scan();
+    callback add-device(Device, Kind);
 
     callback open(int);
     callback star(int);

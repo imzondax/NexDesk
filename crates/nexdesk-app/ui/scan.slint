@@ -1,0 +1,96 @@
+// NexDesk, KG Tech
+import { Tokens, Icons } from "tokens.slint";
+import { Button, Dialog, DialogFooter, Divider, Field, Heading, Label, Look, Note, Page } from "controls.slint";
+import { App, Device, Popup } from "app.slint";
+
+component Line inherits HorizontalLayout {
+    in property <Device> device;
+    padding-top: 8px;
+    padding-bottom: 8px;
+    spacing: 12px;
+    Label { text: root.device.ip; width: 120px; font-family: Tokens.mono; font-size: 12.5px; }
+    VerticalLayout {
+        horizontal-stretch: 1;
+        alignment: center;
+        spacing: 2px;
+        Label { text: root.device.name != "" ? root.device.name : @tr("No name"); font-weight: 600; color: root.device.name != "" ? Tokens.text : Tokens.text-2; min-width: 0px; }
+        if root.device.mac != "": Label { text: root.device.mac; font-family: Tokens.mono; font-size: 12px; color: Tokens.text-2; min-width: 0px; }
+        if root.device.saved != "": Label { text: @tr("Saved as {}", root.device.saved); font-size: 12px; color: Tokens.good; min-width: 0px; }
+    }
+    for kind in root.device.kinds: VerticalLayout {
+        alignment: center;
+        Button {
+            text: App.kind-name(kind);
+            label: @tr("Add {} with {}", root.device.ip, self.text);
+            icon: Icons.plus;
+            clicked => { App.add-device(root.device, kind); }
+        }
+    }
+}
+
+export component Scan inherits Dialog {
+    dialog-width: 720px;
+    dismissed => { App.popup = Popup.none; }
+    init => { go.focus(); }
+    HorizontalLayout {
+        padding: 14px;
+        padding-left: 24px;
+        padding-bottom: 10px;
+        vertical-stretch: 0;
+        Heading { text: @tr("Scan network"); font-size: 20px; horizontal-stretch: 1; vertical-alignment: center; }
+        Button { label: @tr("Close"); icon: Icons.close; look: Look.ghost; clicked => { App.popup = Popup.none; } }
+    }
+    HorizontalLayout {
+        padding-left: 24px;
+        padding-right: 24px;
+        padding-bottom: 14px;
+        spacing: 8px;
+        vertical-stretch: 0;
+        Field {
+            label: @tr("Addresses");
+            placeholder: "192.168.1.0/24";
+            mono: true;
+            text <=> App.scan-range;
+            problem: App.scan-invalid ? @tr("Write it as 192.168.1.0/24, 192.168.1.1-254 or one address. At most 4096 addresses.") : "";
+        }
+        VerticalLayout {
+            alignment: start;
+            // Beside the field, below its label.
+            padding-top: 26px;
+            go := Button {
+                text: App.scanning ? @tr("Stop") : @tr("Scan");
+                look: App.scanning ? Look.normal : Look.primary;
+                clicked => { if (App.scanning) { App.stop-scan(); } else { App.start-scan(); } }
+            }
+        }
+    }
+    Divider { }
+    page := Page {
+        preferred-height: 400px;
+        VerticalLayout {
+            width: page.visible-width;
+            padding: 24px;
+            padding-top: 8px;
+            padding-bottom: 8px;
+            alignment: start;
+            if App.devices.length == 0: Note {
+                text: App.scanning ? @tr("Looking for devices")
+                    : App.scan-total > 0 ? @tr("No devices found.")
+                    : @tr("Finds the devices in your network, and those that answer to remote desktop, SSH or Telnet. Only scan networks that you are allowed to.");
+            }
+            for device[i] in App.devices: VerticalLayout {
+                if i > 0: Divider { }
+                Line { device: device; }
+            }
+        }
+    }
+    DialogFooter {
+        Note {
+            horizontal-stretch: 1;
+            accessible-role: text;
+            text: App.scan-total == 0 ? @tr("Choose a service on a device to add it as a connection.")
+                : App.scan-checked < App.scan-total ? @tr("Checked {} of {} addresses", App.scan-checked, App.scan-total)
+                : @tr("{n} device found. Choose a service to add it as a connection." | "{n} devices found. Choose a service to add it as a connection." % App.devices.length);
+        }
+    }
+}
