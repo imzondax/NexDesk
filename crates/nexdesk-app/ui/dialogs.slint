@@ -21,6 +21,13 @@ export component Editor inherits Dialog {
     // Remote Credential Guard always uses the login of the Windows user.
     property <bool> guard: way == 3;
     property <string> group-gateway: rdp ? group.gateway : ssh ? group.jump-host : "";
+    property <bool> opened;
+    // Also shows what stops the connection from being saved.
+    property <bool> advanced: opened || App.problem == Problem.gateway || App.problem == Problem.mac;
+    property <bool> customised: App.form.environment > 0 || App.form.notes != ""
+        || ((rdp || ssh) && (App.form.gateway != "" || App.form.direct))
+        || (rdp && (App.form.sign-in > 0 || App.form.admin || App.form.clipboard > 0 || App.form.share-drives
+            || App.form.share-printers || App.form.share-smart-cards || !App.form.sound || App.form.require-nla != App.require-nla));
     dialog-width: 600px;
     dismissed => { App.popup = Popup.none; }
     HorizontalLayout {
@@ -85,16 +92,6 @@ export component Editor inherits Dialog {
                     width: 110px;
                     problem: App.problem == Problem.port ? @tr("The port must be 1 to 65535.") : "";
                 }
-            }
-            if root.rdp: VerticalLayout {
-                spacing: 8px;
-                Select {
-                    label: @tr("Way to sign in");
-                    text: self.choices[App.form.sign-in];
-                    choices: [App.as-group(App.sign-ins[root.group.sign-in]), App.sign-ins[0], App.sign-ins[1], App.sign-ins[2], App.sign-ins[3]];
-                    picked(i) => { App.form.sign-in = i; }
-                }
-                Note { text: App.sign-in-note(root.way); }
             }
             // Nothing to choose until there is a shared login.
             if (root.rdp || root.ssh) && !root.guard && root.logins.length > 2: Select {
@@ -240,41 +237,6 @@ export component Editor inherits Dialog {
                     Note { text: @tr("Saved in Windows Credential Manager on this computer. NexDesk never shows it again."); }
                 }
             }
-            if root.group-gateway != "": HorizontalLayout {
-                spacing: 12px;
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    Label { text: @tr("Connect directly"); font-weight: 600; }
-                    Note { text: @tr("The group goes through {}.", root.group-gateway); }
-                }
-                VerticalLayout {
-                    alignment: center;
-                    Switch { label: @tr("Connect directly"); checked <=> App.form.direct; }
-                }
-            }
-            if (root.rdp || root.ssh) && !(App.form.direct && root.group-gateway != ""): VerticalLayout {
-                spacing: 8px;
-                Field {
-                    label: root.rdp ? @tr("RD Gateway or SSH jump host") : @tr("Jump host");
-                    text <=> App.form.gateway;
-                    mono: true;
-                    placeholder: root.group-gateway == "" ? @tr("None") : root.group-gateway;
-                    problem: App.problem == Problem.gateway ? App.gateway-problem-text() : "";
-                }
-                Note { text: App.gateway-text(); }
-                if root.rdp: Note { text: App.ssh-gateway-text(); }
-            }
-            if root.rdp || root.ssh: VerticalLayout {
-                spacing: 8px;
-                Field {
-                    label: @tr("MAC address for Wake on LAN");
-                    text <=> App.form.mac;
-                    mono: true;
-                    placeholder: "00:1B:21:3C:4D:5E";
-                    problem: App.problem == Problem.mac ? @tr("Write 12 digits, 0 to 9 and A to F.") : "";
-                }
-                Note { text: @tr("Optional. NexDesk fills it in when you maintain the server while it is on and in the same network as this computer."); }
-            }
             if root.rdp: VerticalLayout {
                 spacing: 6px;
                 Label { text: @tr("Display"); font-size: 13px; font-weight: 600; }
@@ -301,63 +263,120 @@ export component Editor inherits Dialog {
                     }
                 }
             }
-            Select {
-                label: @tr("Environment");
-                text: self.choices[App.form.environment];
-                choices: [App.as-group(App.environments[root.group.environment]), App.environments[0], App.environments[1], App.environments[2]];
-                picked(i) => { App.form.environment = i; }
-            }
-            Area { label: @tr("Notes"); text <=> App.form.notes; }
-            if root.rdp: SwitchRow {
-                label: @tr("Administrative session");
-                note: @tr("Opens also when the server has no free session. You must be an administrator.");
-                checked <=> App.form.admin;
-            }
-            if root.rdp: HorizontalLayout {
-                spacing: 12px;
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    Label { text: @tr("Share the clipboard"); font-weight: 600; }
-                    Note { text: @tr("The server can read what you copy on this computer."); }
+            HorizontalLayout {
+                alignment: start;
+                Button {
+                    text: @tr("Advanced options");
+                    icon: root.advanced ? Icons.up : Icons.down;
+                    clicked => { root.opened = !root.advanced; }
                 }
-                VerticalLayout {
-                    alignment: center;
-                    Segments {
-                        labels: [root.group.share-clipboard ? @tr("Standard (on)") : @tr("Standard (off)"), @tr("On"), @tr("Off")];
-                        current: App.form.clipboard;
-                        picked(i) => { App.form.clipboard = i; }
+            }
+            if !root.advanced && root.customised: Note { text: @tr("This connection uses some of them."); }
+            if root.advanced: VerticalLayout {
+                spacing: 18px;
+                if root.rdp: VerticalLayout {
+                    spacing: 8px;
+                    Select {
+                        label: @tr("Way to sign in");
+                        text: self.choices[App.form.sign-in];
+                        choices: [App.as-group(App.sign-ins[root.group.sign-in]), App.sign-ins[0], App.sign-ins[1], App.sign-ins[2], App.sign-ins[3]];
+                        picked(i) => { App.form.sign-in = i; }
+                    }
+                    Note { text: App.sign-in-note(root.way); }
+                }
+                if root.group-gateway != "": HorizontalLayout {
+                    spacing: 12px;
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        Label { text: @tr("Connect directly"); font-weight: 600; }
+                        Note { text: @tr("The group goes through {}.", root.group-gateway); }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Switch { label: @tr("Connect directly"); checked <=> App.form.direct; }
                     }
                 }
-            }
-            if root.rdp: HorizontalLayout {
-                spacing: 12px;
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    Label { text: @tr("Share this computer's drives"); font-weight: 600; }
-                    Note { text: @tr("The server can read and change files on all your drives."); }
+                if (root.rdp || root.ssh) && !(App.form.direct && root.group-gateway != ""): VerticalLayout {
+                    spacing: 8px;
+                    Field {
+                        label: root.rdp ? @tr("RD Gateway or SSH jump host") : @tr("Jump host");
+                        text <=> App.form.gateway;
+                        mono: true;
+                        placeholder: root.group-gateway == "" ? @tr("None") : root.group-gateway;
+                        problem: App.problem == Problem.gateway ? App.gateway-problem-text() : "";
+                    }
+                    Note { text: App.gateway-text(); }
+                    if root.rdp: Note { text: App.ssh-gateway-text(); }
                 }
-                VerticalLayout {
-                    alignment: center;
-                    Switch { label: @tr("Share this computer's drives"); checked <=> App.form.share-drives; }
+                if root.rdp || root.ssh: VerticalLayout {
+                    spacing: 8px;
+                    Field {
+                        label: @tr("MAC address for Wake on LAN");
+                        text <=> App.form.mac;
+                        mono: true;
+                        placeholder: "00:1B:21:3C:4D:5E";
+                        problem: App.problem == Problem.mac ? @tr("Write 12 digits, 0 to 9 and A to F.") : "";
+                    }
+                    Note { text: @tr("Optional. NexDesk fills it in when you maintain the server while it is on and in the same network as this computer."); }
                 }
-            }
-            if root.rdp: SwitchRow { label: @tr("Share printers"); checked <=> App.form.share-printers; }
-            if root.rdp: SwitchRow {
-                label: @tr("Share smart cards");
-                note: @tr("Programs on the server can use the card in this computer.");
-                checked <=> App.form.share-smart-cards;
-            }
-            if root.rdp: SwitchRow { label: @tr("Play sound on this computer"); checked <=> App.form.sound; }
-            if root.rdp: HorizontalLayout {
-                spacing: 12px;
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    Label { text: @tr("Require Network Level Authentication"); font-weight: 600; }
-                    Note { text: @tr("Signs you in before the remote desktop loads."); }
+                Select {
+                    label: @tr("Environment");
+                    text: self.choices[App.form.environment];
+                    choices: [App.as-group(App.environments[root.group.environment]), App.environments[0], App.environments[1], App.environments[2]];
+                    picked(i) => { App.form.environment = i; }
                 }
-                VerticalLayout {
-                    alignment: center;
-                    Switch { label: @tr("Require Network Level Authentication"); checked <=> App.form.require-nla; }
+                Area { label: @tr("Notes"); text <=> App.form.notes; }
+                if root.rdp: SwitchRow {
+                    label: @tr("Administrative session");
+                    note: @tr("Opens also when the server has no free session. You must be an administrator.");
+                    checked <=> App.form.admin;
+                }
+                if root.rdp: HorizontalLayout {
+                    spacing: 12px;
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        Label { text: @tr("Share the clipboard"); font-weight: 600; }
+                        Note { text: @tr("The server can read what you copy on this computer."); }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Segments {
+                            labels: [root.group.share-clipboard ? @tr("Standard (on)") : @tr("Standard (off)"), @tr("On"), @tr("Off")];
+                            current: App.form.clipboard;
+                            picked(i) => { App.form.clipboard = i; }
+                        }
+                    }
+                }
+                if root.rdp: HorizontalLayout {
+                    spacing: 12px;
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        Label { text: @tr("Share this computer's drives"); font-weight: 600; }
+                        Note { text: @tr("The server can read and change files on all your drives."); }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Switch { label: @tr("Share this computer's drives"); checked <=> App.form.share-drives; }
+                    }
+                }
+                if root.rdp: SwitchRow { label: @tr("Share printers"); checked <=> App.form.share-printers; }
+                if root.rdp: SwitchRow {
+                    label: @tr("Share smart cards");
+                    note: @tr("Programs on the server can use the card in this computer.");
+                    checked <=> App.form.share-smart-cards;
+                }
+                if root.rdp: SwitchRow { label: @tr("Play sound on this computer"); checked <=> App.form.sound; }
+                if root.rdp: HorizontalLayout {
+                    spacing: 12px;
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        Label { text: @tr("Require Network Level Authentication"); font-weight: 600; }
+                        Note { text: @tr("Signs you in before the remote desktop loads."); }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Switch { label: @tr("Require Network Level Authentication"); checked <=> App.form.require-nla; }
+                    }
                 }
             }
         }
