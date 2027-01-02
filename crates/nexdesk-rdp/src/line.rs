@@ -59,18 +59,20 @@ enum Open {
 }
 
 /// Starts connecting and returns at once. Events arrive on another thread. `ended` is shown when the
-/// other side has closed the connection and there still is something to read.
+/// other side has closed the connection and there still is something to read. What the terminal shows
+/// also goes to `log`.
 pub fn open_line(
     parent: isize,
     bounds: Bounds,
     line: Line,
     ended: String,
+    log: Option<File>,
     on_event: Box<dyn Fn(Event) + Send>,
 ) -> Box<dyn RdpSession> {
     let (session, shared) = Session::new(bounds);
     std::thread::spawn(move || {
         let on_event: Rc<dyn Fn(Event)> = Rc::from(on_event as Box<dyn Fn(Event)>);
-        let outcome = run(parent, line, ended, &shared, &on_event);
+        let outcome = run(parent, line, ended, log, &shared, &on_event);
         on_event(Event::Closed(outcome));
     });
     Box::new(session)
@@ -80,6 +82,7 @@ fn run(
     parent: isize,
     line: Line,
     ended: String,
+    log: Option<File>,
     shared: &Shared,
     on_event: &Rc<dyn Fn(Event)>,
 ) -> Option<Failure> {
@@ -112,7 +115,7 @@ fn run(
         events(Event::Connected { verified });
         false
     };
-    match terminal::run(parent, shared, source, Box::new(tick)) {
+    match terminal::run(parent, shared, source, log, Box::new(tick)) {
         Err(e) => Some(Failure {
             text: e.to_string(),
             ..Default::default()

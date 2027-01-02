@@ -1,9 +1,10 @@
 // NexDesk, KG Tech
 //! A terminal window, drawn with GDI: one thread per terminal, like the RDP control.
 //! `alacritty_terminal` keeps the screen and talks to a program through Windows' pseudoconsole.
+use crate::log::Log;
 use crate::mstscax::{Shared, WM_FOCUS_SESSION, WM_SYNC, lock, post};
-use alacritty_terminal::event::{Event as TermEvent, EventListener, WindowSize};
-use alacritty_terminal::event_loop::{EventLoop, Msg};
+use alacritty_terminal::event::{Event as TermEvent, EventListener, OnResize, WindowSize};
+use alacritty_terminal::event_loop::{EventLoop, EventLoopSender, Msg};
 use alacritty_terminal::grid::{Dimensions, Scroll};
 use alacritty_terminal::index::{Column, Line, Point, Side};
 use alacritty_terminal::selection::{Selection, SelectionType};
@@ -12,11 +13,13 @@ use alacritty_terminal::term::cell::{Cell, Flags};
 use alacritty_terminal::term::color::Colors;
 use alacritty_terminal::term::test::TermSize;
 use alacritty_terminal::term::{Config, Osc52, Term, TermMode};
-use alacritty_terminal::tty;
+use alacritty_terminal::tty::{self, EventedPty, EventedReadWrite};
 use alacritty_terminal::vte::ansi::{Color, CursorShape, NamedColor, Processor, Timeout};
+use polling::{Event as PollEvent, PollMode, Poller};
 use std::cell::RefCell;
 use std::ffi::c_void;
-use std::io;
+use std::fs::File;
+use std::io::{self, Read};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, OnceLock};
 use std::thread::JoinHandle;
@@ -50,6 +53,8 @@ const FRAME: Duration = Duration::from_millis(16);
 // 0xRRGGBB, the same in the light and the dark theme.
 const TEXT: u32 = 0xd5dfe2;
 const BACKGROUND: u32 = 0x0f1619;
+/// How much of 255 the background covers of the windows behind. As `cover` in tokens.slint.
+const COVER: u32 = 230;
 const CURSOR: u32 = 0x62cfd4;
 const SELECTED: u32 = 0x0b6e77;
 const THUMB: u32 = 0x4b565a;
@@ -76,17 +81,79 @@ pub struct Screen {
     term: Arc<FairMutex<Term<Listener>>>,
     listener: Listener,
     parser: Processor<AtOnce>,
+    log: Option<Log>,
 }
 
 impl Screen {
     pub fn show(&mut self, text: &[u8]) {
         self.parser.advance(&mut *self.term.lock(), text);
+        if let Some(log) = &mut self.log {
+            log.write(text);
+        }
         self.listener.send_event(TermEvent::Wakeup);
     }
 
     /// Closes the terminal. `code` is what `run` returns.
     pub fn end(&self, code: i32) {
         post(self.listener.window, WM_EXITED, code as usize);
+    }
+}
+
+/// A program in the pseudoconsole, which also writes what it shows to the log.
+struct Logged {
+    pty: tty::Pty,
+    log: Log,
+}
+
+impl Read for Logged {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let length = self.pty.reader().read(buffer)?;
+        self.log.write(&buffer[..length]);
+        Ok(length)
+    }
+}
+
+impl EventedReadWrite for Logged {
+    type Reader = Self;
+    type Writer = <tty::Pty as EventedReadWrite>::Writer;
+
+    unsafe fn register(
+        &mut self,
+        poller: &Arc<Poller>,
+        event: PollEvent,
+        mode: PollMode,
+    ) -> io::Result<()> {
+        // SAFETY: the caller keeps the same promise for `self`, which owns the program.
+        unsafe { self.pty.register(poller, event, mode) }
+    }
+    fn reregister(
+        &mut self,
+        poller: &Arc<Poller>,
+        event: PollEvent,
+        mode: PollMode,
+    ) -> io::Result<()> {
+        self.pty.reregister(poller, event, mode)
+    }
+    fn deregister(&mut self, poller: &Arc<Poller>) -> io::Result<()> {
+        self.pty.deregister(poller)
+    }
+    fn reader(&mut self) -> &mut Self {
+        self
+    }
+    fn writer(&mut self) -> &mut Self::Writer {
+        self.pty.writer()
+    }
+}
+
+impl EventedPty for Logged {
+    fn next_child_event(&mut self) -> Option<tty::ChildEvent> {
+        self.pty.next_child_event()
+    }
+}
+
+impl OnResize for Logged {
+    fn on_resize(&mut self, size: WindowSize) {
+        self.pty.on_resize(size);
     }
 }
 
@@ -179,15 +246,16 @@ fn with<T>(f: impl FnOnce(&mut Terminal) -> T) -> Option<T> {
 }
 
 /// Shows a program or connection until it ends or the app closes the session, and returns its exit
-/// code, or `None` when the app closed it. `tick` runs every 50 ms until it returns false.
+/// code, or `None` when the app closed it. What it shows also goes to `log`. `tick` runs every 50 ms until it returns false.
 pub fn run(
     parent: isize,
     shared: &Shared,
     source: Source,
+    log: Option<File>,
     tick: Box<dyn FnMut() -> bool>,
 ) -> io::Result<Option<i32>> {
     let window = create(parent, shared)?;
-    let result = start(window, shared, source, tick);
+    let result = start(window, shared, source, log.map(Log::new), tick);
     let reader = match result {
         Ok(reader) => reader,
         Err(e) => {
@@ -241,6 +309,7 @@ fn start(
     window: HWND,
     shared: &Shared,
     source: Source,
+    log: Option<Log>,
     tick: Box<dyn FnMut() -> bool>,
 ) -> io::Result<JoinHandle<()>> {
     let listener = Listener {
@@ -259,13 +328,16 @@ fn start(
     let term = Term::new(config, &TermSize::new(size.0, size.1), listener.clone());
     let term = Arc::new(FairMutex::new(term));
     let (input, process, reader) = match source {
-        Source::Program(options) => program(options, &term, &listener, fonts.window_size(size))?,
+        Source::Program(options) => {
+            program(options, &term, &listener, fonts.window_size(size), log)?
+        }
         Source::Line { input, start } => {
             let _ = listener.input.set(input.clone());
             let screen = Screen {
                 term: term.clone(),
                 listener: listener.clone(),
                 parser: Processor::new(),
+                log,
             };
             (input, None, start(screen, fonts.window_size(size)))
         }
@@ -297,6 +369,7 @@ fn program(
     term: &Arc<FairMutex<Term<Listener>>>,
     listener: &Listener,
     size: WindowSize,
+    log: Option<Log>,
 ) -> io::Result<(Input, Option<Owned<HANDLE>>, JoinHandle<()>)> {
     let pty = tty::new(options, size, 0)?;
     let mut process = HANDLE::default();
@@ -313,14 +386,25 @@ fn program(
         )?;
         Owned::new(process)
     };
-    let reader = EventLoop::new(term.clone(), listener.clone(), pty, true, false)?;
-    let program = reader.channel();
+    let (program, ended) = match log {
+        Some(log) => read(Logged { pty, log }, term, listener)?,
+        None => read(pty, term, listener)?,
+    };
     let input: Input = Arc::new(move |message| _ = program.send(message));
     let _ = listener.input.set(input.clone());
+    Ok((input, Some(process), ended))
+}
+
+fn read<T: EventedPty + OnResize + Send + 'static>(
+    pty: T,
+    term: &Arc<FairMutex<Term<Listener>>>,
+    listener: &Listener,
+) -> io::Result<(EventLoopSender, JoinHandle<()>)> {
+    let reader = EventLoop::new(term.clone(), listener.clone(), pty, true, false)?;
+    let program = reader.channel();
     let reader = reader.spawn();
     // Closing the pseudoconsole waits for the program, so that happens on its own thread too.
-    let ended = std::thread::spawn(move || drop(reader.join()));
-    Ok((input, Some(process), ended))
+    Ok((program, std::thread::spawn(move || drop(reader.join()))))
 }
 
 fn message_loop(window: HWND) {
@@ -824,6 +908,17 @@ fn fill(dc: HDC, area: RECT, color: u32) {
     }
 }
 
+/// What Windows needs to let the windows behind show through the background, and through nothing else.
+/// Where the main window is solid, this only makes the background a little darker.
+fn cover(pixel: u32) -> u32 {
+    let color = pixel & 0xffffff;
+    if color != BACKGROUND {
+        return 0xff000000 | color;
+    }
+    let part = |shift: u32| ((color >> shift & 0xff) * COVER / 255) << shift;
+    COVER << 24 | part(16) | part(8) | part(0)
+}
+
 fn paint(window: HWND) {
     let mut info = PAINTSTRUCT::default();
     let (width, height) = client_size(window);
@@ -831,7 +926,27 @@ fn paint(window: HWND) {
     unsafe {
         let screen = BeginPaint(window, &mut info);
         let dc = CreateCompatibleDC(Some(screen));
-        let picture = CreateCompatibleBitmap(screen, width.max(1), height.max(1));
+        let size = (width.max(1), height.max(1));
+        let header = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: size.0,
+                biHeight: -size.1, // The top line first.
+                biPlanes: 1,
+                biBitCount: 32,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut pixels = std::ptr::null_mut();
+        let Ok(picture) =
+            CreateDIBSection(Some(screen), &header, DIB_RGB_COLORS, &mut pixels, None, 0)
+        else {
+            // Out of memory. The next change paints again.
+            let _ = DeleteDC(dc);
+            let _ = EndPaint(window, &info);
+            return;
+        };
         let old = SelectObject(dc, picture.into());
         let all = RECT {
             right: width,
@@ -842,6 +957,12 @@ fn paint(window: HWND) {
         let old_font = SelectObject(dc, GetStockObject(SYSTEM_FONT));
         let focused = GetFocus() == window;
         with(|t| t.draw(dc, focused, width, height));
+        let _ = GdiFlush(); // Drawing may wait, and the pixels are read directly.
+        let pixels =
+            std::slice::from_raw_parts_mut(pixels.cast::<u32>(), (size.0 * size.1) as usize);
+        for pixel in pixels {
+            *pixel = cover(*pixel);
+        }
         let _ = BitBlt(screen, 0, 0, width, height, Some(dc), 0, 0, SRCCOPY);
         SelectObject(dc, old_font);
         SelectObject(dc, old);
@@ -1297,6 +1418,13 @@ mod tests {
             let contrast = brightness(style.ink) - brightness(style.paper);
             assert!(contrast.abs() >= 70, "{codes}: {contrast}");
         }
+    }
+
+    #[test]
+    fn only_the_background_is_see_through() {
+        assert_eq!(cover(BACKGROUND), 0xe60d1316);
+        assert_eq!(cover(TEXT), 0xff000000 | TEXT);
+        assert_eq!(cover(0), 0xff000000);
     }
 
     #[test]

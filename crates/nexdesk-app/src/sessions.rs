@@ -6,7 +6,7 @@ use crate::{
     STATE, address, check_servers, handle, host, overlays, send, set_rows, shortcuts, show_list,
     shown_kind, ui, worker,
 };
-use nexdesk_core::{Connection, Kind};
+use nexdesk_core::{Connection, Gateway, Kind};
 use nexdesk_credentials::{Credential, CredentialError, CredentialStore, WindowsStore, prompt};
 use nexdesk_rdp::{
     Ask, Bounds, Event, Failure, Line, MstscaxEngine, PortProblem, Question, RdpEngine, RdpSession,
@@ -30,7 +30,18 @@ struct Entry {
     status: Status,
     verified: bool,
     failure: Option<Failure>,
+    /// Where the password is saved.
+    password: Option<i64>,
+    /// The same for the gateway or jump host. `None` also when it has no saved password.
+    gateway_password: Option<i64>,
     /// Why Windows did not save or delete the login, shown once connected.
+    not_saved: Option<CredentialError>,
+}
+
+/// How a connection signs in.
+struct SignedIn {
+    login: Credential,
+    gateway: Option<nexdesk_rdp::Gateway>,
     not_saved: Option<CredentialError>,
 }
 
@@ -183,7 +194,18 @@ pub fn retry(window: &MainWindow) {
 
 fn connect(window: &MainWindow, id: i64) {
     let started = STATE.with_borrow_mut(|state| {
-        let connection = state.connections.iter().find(|c| c.id == Some(id))?.clone();
+        let connection = state.connections.iter().find(|c| c.id == Some(id))?;
+        let connection = connection.resolved(&state.shared, &state.defaults);
+        let password = connection.password_id();
+        let gateway = connection.gateway.as_deref().and_then(Gateway::parse);
+        let gateway_password = match &gateway {
+            None => None,
+            // A key file also opens the jump host.
+            Some(g) if g.username.is_empty() || !connection.key_file.is_empty() => password,
+            Some(g) => (state.shared.iter())
+                .find(|l| l.username.to_lowercase() == g.username.to_lowercase())
+                .map(|l| l.id),
+        };
         let sessions = &mut state.sessions;
         sessions.generation += 1;
         let mut entry = Entry {
@@ -193,6 +215,8 @@ fn connect(window: &MainWindow, id: i64) {
             status: Status::Busy,
             verified: false,
             failure: None,
+            password,
+            gateway_password,
             not_saved: None,
         };
         let mut retry = false;
@@ -200,25 +224,36 @@ fn connect(window: &MainWindow, id: i64) {
             // A failed tab is used again. Any other tab is already connected or connecting.
             Some(tab) if tab.status == Status::Bad => {
                 std::mem::swap(tab, &mut entry);
-                retry = entry.failure.is_some_and(|f| f.bad_login);
+                // A wrong password at the gateway says nothing about the one for the server.
+                let same = password == gateway_password;
+                retry = entry
+                    .failure
+                    .is_some_and(|f| f.bad_login && (same || !f.gateway));
             }
             Some(_) => return None,
             None => sessions.tabs.push(entry),
         }
-        Some((connection, sessions.generation, retry))
+        Some((
+            connection,
+            gateway,
+            gateway_password,
+            sessions.generation,
+            retry,
+        ))
     });
-    let Some((connection, generation, retry)) = started else {
+    let Some((connection, gateway, gateway_password, generation, retry)) = started else {
         return;
     };
     show_list(window);
     go(window, id);
 
-    let message = sign_in_text(window, &connection);
+    let message = sign_in_text(window, &connection.host);
+    let gateway = gateway.map(|g| (sign_in_text(window, &g.host), g));
     let parent = host::handle();
     let weak = window.as_weak();
     std::thread::spawn(move || {
         let login = if connection.kind.has_login() && connection.key_file.is_empty() {
-            sign_in(id, &connection, parent, &message, retry)
+            sign_in(&connection, parent, &message, retry)
         } else {
             // Only an encrypted key has a password, and ssh.exe asks for it then. The types without
             // a login need nothing.
@@ -228,10 +263,34 @@ fn connect(window: &MainWindow, id: i64) {
             };
             Ok(Some((key, None)))
         };
+        let login = login.and_then(|login| {
+            let Some((login, not_saved)) = login else {
+                return Ok(None);
+            };
+            let gateway = match &gateway {
+                None => None,
+                Some((message, g)) => {
+                    match sign_in_gateway(
+                        g,
+                        &connection,
+                        &login,
+                        gateway_password,
+                        parent,
+                        message,
+                    )? {
+                        None => return Ok(None),
+                        gateway => gateway,
+                    }
+                }
+            };
+            Ok(Some(SignedIn {
+                login,
+                gateway,
+                not_saved,
+            }))
+        });
         let _ = weak.upgrade_in_event_loop(move |window| match login {
-            Ok(Some((login, not_saved))) => {
-                start(&window, id, generation, connection, login, not_saved);
-            }
+            Ok(Some(login)) => start(&window, id, generation, connection, login),
             Ok(None) => closed(&window, id, generation, None),
             Err(e) => {
                 let failure = Failure {
@@ -244,15 +303,54 @@ fn connect(window: &MainWindow, id: i64) {
     });
 }
 
-fn sign_in_text(window: &MainWindow, connection: &Connection) -> String {
-    let host = connection.host.as_str().into();
-    window.global::<App>().invoke_sign_in_text(host).to_string()
+fn sign_in_text(window: &MainWindow, host: &str) -> String {
+    let app = window.global::<App>();
+    app.invoke_sign_in_text(host.into()).to_string()
+}
+
+/// Finds the login for the gateway or jump host. `None` means cancelled. Blocks.
+fn sign_in_gateway(
+    gateway: &Gateway,
+    connection: &Connection,
+    login: &Credential,
+    saved: Option<i64>,
+    parent: isize,
+    message: &str,
+) -> Result<Option<nexdesk_rdp::Gateway>, CredentialError> {
+    let ssh = connection.kind == Kind::Ssh;
+    let store = WindowsStore::default();
+    let login = if gateway.username.is_empty() {
+        Credential {
+            username: login.username.clone(),
+            password: login.password.clone(),
+        }
+    } else if connection.key_file.is_empty()
+        && let Some(saved) = saved.and_then(|id| store.read(id).ok()?)
+    {
+        saved
+    } else if ssh {
+        // With a key file it needs no password, and otherwise ssh.exe asks for it.
+        Credential {
+            username: gateway.username.clone(),
+            password: Zeroizing::default(),
+        }
+    } else {
+        match prompt(parent, message, &gateway.username, false, false)? {
+            Some(answer) => answer.credential,
+            None => return Ok(None),
+        }
+    };
+    Ok(Some(nexdesk_rdp::Gateway {
+        host: gateway.host.clone(),
+        port: gateway.port.unwrap_or(if ssh { 22 } else { 443 }),
+        username: login.username,
+        password: login.password,
+    }))
 }
 
 /// Finds the login: the saved one, or what the user types, with the error if Windows could not save
 /// or delete it. `None` means cancelled. Blocks.
 fn sign_in(
-    id: i64,
     connection: &Connection,
     parent: isize,
     message: &str,
@@ -260,6 +358,7 @@ fn sign_in(
 ) -> Result<Option<(Credential, Option<CredentialError>)>, CredentialError> {
     let store = WindowsStore::default();
     // When Credential Manager does not work, the user can still type the password.
+    let id = connection.password_id().unwrap_or(0);
     if !retry && let Ok(Some(saved)) = store.read(id) {
         return Ok(Some((saved, None)));
     }
@@ -267,7 +366,12 @@ fn sign_in(
     let Some(answer) = prompt(parent, message, &username, retry, true)? else {
         return Ok(None);
     };
-    let stored = if answer.remember {
+    let same = answer.credential.username.to_lowercase() == username.to_lowercase();
+    let stored = if id < 0 && !(answer.remember && same) {
+        // Other servers use this login too, so one without "remember me", or for someone else, is
+        // only for this time.
+        Ok(())
+    } else if answer.remember {
         store.save(id, &answer.credential)
     } else {
         store.delete(id)
@@ -280,7 +384,7 @@ pub fn save_login(window: &MainWindow, id: i64) {
     let connection =
         STATE.with_borrow(|s| s.connections.iter().find(|c| c.id == Some(id)).cloned());
     let Some(connection) = connection else { return };
-    let message = sign_in_text(window, &connection);
+    let message = sign_in_text(window, &connection.host);
     let parent = host::handle();
     let weak = window.as_weak();
     std::thread::spawn(move || {
@@ -295,21 +399,61 @@ pub fn save_login(window: &MainWindow, id: i64) {
     });
 }
 
+/// Asks for a shared login in the Windows dialog and saves it. `None` makes a new one.
+pub fn save_shared_login(window: &MainWindow, id: Option<i64>) {
+    let username = STATE.with_borrow(|s| {
+        let login = s.shared.iter().find(|l| Some(l.id) == id);
+        login.map_or(String::new(), |l| l.username.clone())
+    });
+    let message = window
+        .global::<App>()
+        .invoke_shared_login_text()
+        .to_string();
+    let parent = host::handle();
+    let weak = window.as_weak();
+    std::thread::spawn(move || {
+        let result = prompt(parent, &message, &username, false, false);
+        let _ = weak.upgrade_in_event_loop(move |window| match result {
+            Ok(Some(answer)) => send(Command::SaveLogin(id, answer.credential)),
+            Ok(None) => {}
+            Err(e) => handle(&window, Reply::Failed(e.into())),
+        });
+    });
+}
+
 fn start(
     window: &MainWindow,
     id: i64,
     generation: u64,
     connection: Connection,
-    login: Credential,
-    not_saved: Option<CredentialError>,
+    signed_in: SignedIn,
 ) {
+    let SignedIn {
+        login,
+        gateway,
+        not_saved,
+    } = signed_in;
     let bounds = area(window);
     let weak = window.as_weak();
     let known_hosts = match worker::known_hosts() {
         Ok(file) => file,
         Err(e) => return handle(window, Reply::Failed(e.into())),
     };
-    let ended = window.global::<App>().invoke_ended_text().to_string();
+    let app = window.global::<App>();
+    let ended = app.invoke_ended_text().to_string();
+    let log = connection.kind != Kind::Rdp && app.get_log();
+    let log = match log.then(|| worker::log_file(&connection.name)).transpose() {
+        Ok(log) => log,
+        // Whoever turned the logs on relies on them, so it does not connect without one.
+        Err(e) => {
+            let text = app.invoke_no_log_text(slint::format!("{e}")).to_string();
+            let failure = Failure {
+                text,
+                ..Default::default()
+            };
+            return closed(window, id, generation, Some(failure));
+        }
+    };
     let ask = ask(window, id, generation, &connection, &login.username);
     STATE.with_borrow_mut(|state| {
         let Some(tab) = state.sessions.tab(id, generation) else {
@@ -329,7 +473,14 @@ fn start(
             });
         });
         if let Some(line) = line(&connection) {
-            tab.session = Some(open_line(host::handle(), bounds, line, ended, on_event));
+            tab.session = Some(open_line(
+                host::handle(),
+                bounds,
+                line,
+                ended,
+                log,
+                on_event,
+            ));
             return;
         }
         if connection.kind == Kind::Ssh {
@@ -340,6 +491,8 @@ fn start(
                 password: login.password,
                 key_file: connection.key_file,
                 known_hosts,
+                jump: gateway,
+                log,
             };
             tab.session = Some(open_ssh(host::handle(), bounds, target, ask, on_event));
             return;
@@ -349,10 +502,12 @@ fn start(
             port: connection.port,
             username: login.username,
             password: login.password,
+            gateway,
             resolution: connection.resolution,
             require_nla: connection.require_nla,
             share_drives: connection.share_drives,
-            share_clipboard: connection.share_clipboard,
+            // On when nothing says otherwise.
+            share_clipboard: connection.share_clipboard != Some(false),
         };
         tab.session = Some(MstscaxEngine.open(host::handle(), bounds, target, on_event));
     });
@@ -452,11 +607,21 @@ pub fn show_question(window: &MainWindow) {
             }
             return;
         };
-        let (popup, kind, old, new) = match &asked.question {
-            Question::NewServer { kind, fingerprint } => (Popup::NewServer, kind, "", fingerprint),
-            Question::ChangedKey { kind, old, new } => (Popup::ChangedKey, kind, &old[..], new),
+        let (popup, host, kind, old, new) = match &asked.question {
+            Question::NewServer {
+                host,
+                kind,
+                fingerprint,
+            } => (Popup::NewServer, host, kind, "", fingerprint),
+            Question::ChangedKey {
+                host,
+                kind,
+                old,
+                new,
+            } => (Popup::ChangedKey, host, kind, &old[..], new),
             _ => return,
         };
+        app.set_key_host(host.into());
         app.set_key_kind(kind.into());
         app.set_old_key(old.into());
         app.set_new_key(new.into());
@@ -519,9 +684,20 @@ fn connected(window: &MainWindow, id: i64, generation: u64, verified: bool, full
 }
 
 fn closed(window: &MainWindow, id: i64, generation: u64, failure: Option<Failure>) {
-    if failure.as_ref().is_some_and(|f| f.wrong_password) {
+    if let Some(failure) = failure.as_ref().filter(|f| f.wrong_password) {
         // Sending a wrong password again and again can lock the account.
-        send(Command::ForgetPassword(id));
+        let password = STATE.with_borrow(|s| {
+            let mut tabs = s.sessions.tabs.iter().chain(&s.sessions.closing);
+            let tab = tabs.find(|t| t.id == id && t.generation == generation)?;
+            if failure.gateway {
+                tab.gateway_password
+            } else {
+                tab.password
+            }
+        });
+        if let Some(password) = password {
+            send(Command::ForgetPassword(password));
+        }
     }
     let quit = STATE.with_borrow_mut(|state| {
         let sessions = &mut state.sessions;
@@ -590,23 +766,31 @@ pub fn refresh_tabs(window: &MainWindow) -> Option<i64> {
     let app = window.global::<App>();
     STATE.with_borrow_mut(|state| {
         let sessions = &mut state.sessions;
-        let find = |id| state.connections.iter().find(|c| c.id == Some(id));
+        let find = |id| {
+            let found = state.connections.iter().find(|c| c.id == Some(id))?;
+            Some(found.resolved(&state.shared, &state.defaults))
+        };
         let rows: Vec<Session> = sessions
             .tabs
             .iter()
-            .map(|tab| Session {
+            .map(|tab| (tab, find(tab.id).unwrap_or_default()))
+            .map(|(tab, c)| Session {
                 id: tab.id as i32,
-                name: find(tab.id).map_or("", |c| &c.name).into(),
-                host: find(tab.id).map(user_and_host).unwrap_or_default().into(),
-                kind: find(tab.id).map_or(ui::Kind::Rdp, |c| shown_kind(c.kind)),
-                with_key: find(tab.id).is_some_and(|c| !c.key_file.is_empty()),
+                name: c.name.as_str().into(),
+                host: user_and_host(&c).into(),
+                kind: shown_kind(c.kind),
+                with_key: !c.key_file.is_empty(),
+                gateway: match &tab.failure {
+                    Some(f) if f.gateway => c.gateway.as_deref().unwrap_or_default().into(),
+                    _ => Default::default(),
+                },
                 no_ssh: tab.failure.as_ref().is_some_and(|f| f.no_ssh),
                 status: tab.status,
                 verified: tab.verified,
                 no_password: tab.failure.as_ref().is_some_and(|f| f.no_password),
                 bad_login: tab.failure.as_ref().is_some_and(|f| f.bad_login),
-                silent_port: match find(tab.id) {
-                    Some(c) if tab.failure.as_ref().is_some_and(|f| f.unreachable) => c.port.into(),
+                silent_port: match &tab.failure {
+                    Some(f) if f.unreachable => c.port.into(),
                     _ => 0,
                 },
                 port_problem: match tab.failure.as_ref().and_then(|f| f.port) {
@@ -754,6 +938,8 @@ mod tests {
             status: Status::Live,
             verified: true,
             failure: None,
+            password: None,
+            gateway_password: None,
             not_saved: None,
         }
     }

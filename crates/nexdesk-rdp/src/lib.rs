@@ -1,6 +1,7 @@
 // NexDesk, KG Tech
 //! RDP sessions and terminals as native child windows, behind an engine-neutral interface.
 mod line;
+mod log;
 mod mstscax;
 mod ssh;
 mod terminal;
@@ -10,6 +11,16 @@ pub use mstscax::MstscaxEngine;
 pub use ssh::{Ask, Question, SshTarget, askpass, open_ssh};
 use zeroize::Zeroizing;
 
+/// The RD Gateway or the SSH jump host, and how to sign in there.
+/// Deliberately has no `Debug`, so a password cannot end up in a log by accident.
+pub struct Gateway {
+    pub host: String,
+    pub port: u16,
+    pub username: String,
+    /// UTF-16. Empty for an SSH key, and when the user has to be asked.
+    pub password: Zeroizing<Vec<u16>>,
+}
+
 /// Deliberately has no `Debug`, so a password cannot end up in a log by accident.
 pub struct Target {
     pub host: String,
@@ -18,6 +29,7 @@ pub struct Target {
     pub username: String,
     /// UTF-16. Wiped as soon as the engine has passed it on.
     pub password: Zeroizing<Vec<u16>>,
+    pub gateway: Option<Gateway>,
     /// Fixed remote resolution. `None` follows the window size.
     pub resolution: Option<(u16, u16)>,
     /// Refuse servers without Network Level Authentication.
@@ -50,6 +62,8 @@ pub enum PortProblem {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Failure {
+    /// It was the gateway or the jump host that failed, not the server.
+    pub gateway: bool,
     /// The server rejected the user name or password.
     pub bad_login: bool,
     /// The password that was used is wrong, so it must not be sent again.

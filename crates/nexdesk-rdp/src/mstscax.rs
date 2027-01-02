@@ -1,6 +1,6 @@
 // NexDesk, KG Tech
 //! Microsoft's RDP ActiveX control: one control per STA thread, in a child window of the app.
-use crate::{Bounds, Event, Failure, RdpEngine, RdpSession, Target};
+use crate::{Bounds, Event, Failure, Gateway, RdpEngine, RdpSession, Target};
 use std::cell::RefCell;
 use std::ffi::c_void;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -33,6 +33,8 @@ const WM_CONNECTED: u32 = WM_APP + 7;
 const WM_LEAVE_FULL_SCREEN: u32 = WM_APP + 8;
 /// The control could not verify the certificate. Also sent when the user has turned the warning off.
 const WM_WARNED: u32 = WM_APP + 9;
+
+const GATEWAY_PORT: u16 = 443;
 
 const TIMER_RESIZE: usize = 1;
 const TIMER_CLOSE: usize = 2;
@@ -323,23 +325,39 @@ fn connect(control: &IDispatch, target: Target) -> Result<()> {
     // NexDesk makes its own window full screen and has its own bar there.
     put(&settings, "ContainerHandledFullScreen", 1)?;
     put(&settings, "DisplayConnectionBar", false)?;
-    put_password(&settings, target.password)?;
+    put_password(&settings, "ClearTextPassword", target.password)?;
+    if let Some(gateway) = target.gateway {
+        set_gateway(control, gateway)?;
+    }
     // Two first connects at once race inside the control and one fails with "class already exists".
     static CONNECT: Mutex<()> = Mutex::new(());
     let _one_at_a_time = CONNECT.lock().unwrap_or_else(PoisonError::into_inner);
     call(control, "Connect", &mut [])
 }
 
-fn put_password(settings: &IDispatch, password: Zeroizing<Vec<u16>>) -> Result<()> {
+fn set_gateway(control: &IDispatch, gateway: Gateway) -> Result<()> {
+    let settings = get_object(control, "TransportSettings2")?;
+    let address = match gateway.port {
+        GATEWAY_PORT => gateway.host,
+        port => format!("{}:{port}", gateway.host),
+    };
+    put(&settings, "GatewayHostname", address.as_str())?;
+    // 1 = always through the gateway, and with these settings instead of those of Windows.
+    put(&settings, "GatewayUsageMethod", 1)?;
+    put(&settings, "GatewayProfileUsageMethod", 1)?;
+    // 0 = with a password.
+    put(&settings, "GatewayCredsSource", 0)?;
+    let (domain, user) = (gateway.username.split_once('\\')).unwrap_or(("", &gateway.username));
+    put(&settings, "GatewayDomain", domain)?;
+    put(&settings, "GatewayUsername", user)?;
+    put_password(&settings, "GatewayPassword", gateway.password)
+}
+
+fn put_password(settings: &IDispatch, name: &str, password: Zeroizing<Vec<u16>>) -> Result<()> {
     let text = BSTR::from_wide(&password);
     let (start, length) = (text.as_ptr().cast_mut(), text.len());
     let mut args = [VARIANT::from(text)];
-    let result = invoke(
-        settings,
-        "ClearTextPassword",
-        DISPATCH_PROPERTYPUT,
-        &mut args,
-    );
+    let result = invoke(settings, name, DISPATCH_PROPERTYPUT, &mut args);
     if length > 0 {
         // SAFETY: `args` still owns the string, so it is alive and not shared. Wiped before it is freed.
         unsafe { std::slice::from_raw_parts_mut(start, length) }.zeroize();
@@ -743,8 +761,11 @@ fn disconnected(window: HWND, reason: i32) {
             .map(|t| String::from_utf16_lossy(&t))
             .unwrap_or_default();
         // 2055: wrong password. 2567: unknown user. 264: timed out. 516: no connection.
-        let bad_login = matches!(reason, 2055 | 2567);
+        // The gateway has its own reasons: 1, 0x15 and 0x1a are a wrong user name or password.
+        let gateway = reason >> 24 == 3;
+        let bad_login = matches!(reason, 2055 | 2567 | 0x300_0001 | 0x300_0015 | 0x300_001a);
         let failure = Failure {
+            gateway,
             bad_login,
             wrong_password: bad_login,
             unreachable: matches!(reason, 264 | 516),

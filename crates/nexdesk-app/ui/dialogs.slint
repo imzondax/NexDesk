@@ -2,7 +2,7 @@
 import { AboutSlint } from "std-widgets.slint";
 import { Tokens, Icons } from "tokens.slint";
 import { Button, Dialog, DialogFooter, Field, Heading, Icon, Label, Logo, Look, Note, Page, Segments, Select, Switch } from "controls.slint";
-import { App, Kind, Popup, Problem, Update } from "app.slint";
+import { App, GroupForm, Kind, Popup, Problem, Unreadable, Update } from "app.slint";
 
 export component Editor inherits Dialog {
     property <bool> confirm-delete;
@@ -12,6 +12,11 @@ export component Editor inherits Dialog {
     property <bool> rdp: kind == Kind.rdp;
     property <bool> ssh: kind == Kind.ssh;
     property <[Kind]> kinds: [Kind.rdp, Kind.ssh, Kind.serial, Kind.telnet, Kind.rlogin, Kind.raw];
+    property <GroupForm> group: App.group-of(App.form.group);
+    property <[string]> logins: App.login-choices(App.form.group);
+    // Not a shared login.
+    property <bool> own: !(rdp || ssh) || App.form.login == 0 || (App.form.login == 1 && group.login-name == "");
+    property <string> group-gateway: rdp ? group.gateway : ssh ? group.jump-host : "";
     dialog-width: 600px;
     dismissed => { App.popup = Popup.none; }
     HorizontalLayout {
@@ -77,7 +82,14 @@ export component Editor inherits Dialog {
                     problem: App.problem == Problem.port ? @tr("The port must be 1 to 65535.") : "";
                 }
             }
-            if root.rdp || root.ssh || root.kind == Kind.rlogin: HorizontalLayout {
+            // Nothing to choose until there is a shared login.
+            if (root.rdp || root.ssh) && root.logins.length > 2: Select {
+                label: @tr("Login");
+                text: root.logins[root.own ? 0 : App.form.login];
+                choices: root.logins;
+                picked(i) => { App.form.login = i; }
+            }
+            if root.own && (root.rdp || root.ssh || root.kind == Kind.rlogin): HorizontalLayout {
                 spacing: 16px;
                 Field {
                     label: @tr("Username");
@@ -150,7 +162,7 @@ export component Editor inherits Dialog {
                     Note { text: @tr("{} is not encrypted. Others on the network can read everything you type, also passwords. Use SSH if the server supports it.", App.kind-name(root.kind)); color: Tokens.warn; }
                 }
             }
-            if root.ssh: VerticalLayout {
+            if root.own && root.ssh: VerticalLayout {
                 spacing: 6px;
                 Label { text: @tr("Sign in with"); font-size: 13px; font-weight: 600; }
                 HorizontalLayout {
@@ -162,7 +174,7 @@ export component Editor inherits Dialog {
                     }
                 }
             }
-            if root.ssh && App.form.with-key: VerticalLayout {
+            if root.own && root.ssh && App.form.with-key: VerticalLayout {
                 spacing: 8px;
                 HorizontalLayout {
                     spacing: 8px;
@@ -180,12 +192,12 @@ export component Editor inherits Dialog {
                 }
                 Note { text: @tr("NexDesk only saves where the file is, never what is in it."); }
             }
-            if root.ssh && !App.form.with-key && !App.password-saved: VerticalLayout {
+            if root.own && root.ssh && !App.form.with-key && !App.password-saved: VerticalLayout {
                 spacing: 8px;
                 Field { label: @tr("Password"); text <=> App.password; input-type: password; }
                 Note { text: @tr("Saved in Windows Credential Manager on this computer. Leave it empty to be asked when you connect."); }
             }
-            if root.rdp || App.password-saved: Rectangle {
+            if root.own && (root.rdp || App.password-saved): Rectangle {
                 border-radius: Tokens.card;
                 border-width: 1px;
                 border-color: Tokens.edge;
@@ -213,6 +225,29 @@ export component Editor inherits Dialog {
                     if !App.password-saved && App.form.remember: Note { text: @tr("Windows asks for the password when you save."); }
                     Note { text: @tr("Saved in Windows Credential Manager on this computer. NexDesk never shows it again."); }
                 }
+            }
+            if root.group-gateway != "": HorizontalLayout {
+                spacing: 12px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    Label { text: @tr("Connect directly"); font-weight: 600; }
+                    Note { text: @tr("The group goes through {}.", root.group-gateway); }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Switch { label: @tr("Connect directly"); checked <=> App.form.direct; }
+                }
+            }
+            if (root.rdp || root.ssh) && !(App.form.direct && root.group-gateway != ""): VerticalLayout {
+                spacing: 8px;
+                Field {
+                    label: root.rdp ? @tr("RD Gateway") : @tr("Jump host");
+                    text <=> App.form.gateway;
+                    mono: true;
+                    placeholder: root.group-gateway == "" ? @tr("None") : root.group-gateway;
+                    problem: App.problem == Problem.gateway ? App.gateway-problem-text() : "";
+                }
+                Note { text: App.gateway-text(); }
             }
             if root.rdp: VerticalLayout {
                 spacing: 6px;
@@ -249,7 +284,11 @@ export component Editor inherits Dialog {
                 }
                 VerticalLayout {
                     alignment: center;
-                    Switch { label: @tr("Share the clipboard"); checked <=> App.form.share-clipboard; }
+                    Segments {
+                        labels: [root.group.share-clipboard ? @tr("Standard (on)") : @tr("Standard (off)"), @tr("On"), @tr("Off")];
+                        current: App.form.clipboard;
+                        picked(i) => { App.form.clipboard = i; }
+                    }
                 }
             }
             if root.rdp: HorizontalLayout {
@@ -287,9 +326,108 @@ export component Editor inherits Dialog {
                 if (root.confirm-delete) { App.delete(); } else { root.confirm-delete = true; }
             }
         }
+        if App.is-saved && root.rdp: Button { text: @tr("Export as .rdp"); look: Look.ghost; clicked => { App.export-one(); } }
         Rectangle { horizontal-stretch: 1; }
         Button { text: @tr("Cancel"); clicked => { App.popup = Popup.none; } }
         Button { text: @tr("Save"); look: Look.primary; clicked => { App.save(); } }
+    }
+}
+
+export component GroupDefaults inherits Dialog {
+    dialog-width: 540px;
+    dismissed => { App.popup = Popup.none; }
+    init => { gateway.focus(); }
+    VerticalLayout {
+        padding: 24px;
+        spacing: 18px;
+        VerticalLayout {
+            spacing: 6px;
+            Heading { text: @tr("Defaults for {}", App.group-form.name); font-size: 20px; overflow: elide; }
+            Note { text: @tr("Connections in the group use these unless they have a choice of their own. Open sessions do not change."); }
+        }
+        if App.logins.length > 0: Select {
+            label: @tr("Login");
+            text: self.choices[App.group-form.login];
+            choices: App.group-logins;
+            picked(i) => { App.group-form.login = i; }
+        }
+        if App.logins.length == 0: Note { text: @tr("To choose a login here, first add a shared login in Settings."); }
+        gateway := Field {
+            label: @tr("RD Gateway for remote desktops");
+            text <=> App.group-form.gateway;
+            mono: true;
+            placeholder: @tr("None");
+            problem: App.problem == Problem.gateway ? App.gateway-problem-text() : "";
+        }
+        VerticalLayout {
+            spacing: 8px;
+            Field {
+                label: @tr("Jump host for SSH");
+                text <=> App.group-form.jump-host;
+                mono: true;
+                placeholder: @tr("None");
+                problem: App.problem == Problem.jump-host ? App.gateway-problem-text() : "";
+            }
+            Note { text: App.gateway-text(); }
+        }
+        HorizontalLayout {
+            spacing: 12px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                Label { text: @tr("Share the clipboard"); font-weight: 600; }
+                Note { text: @tr("The server can read what you copy on this computer."); }
+            }
+            VerticalLayout {
+                alignment: center;
+                Switch { label: @tr("Share the clipboard"); checked <=> App.group-form.share-clipboard; }
+            }
+        }
+    }
+    DialogFooter {
+        Rectangle { horizontal-stretch: 1; }
+        Button { text: @tr("Cancel"); clicked => { App.popup = Popup.none; } }
+        Button { text: @tr("Save"); look: Look.primary; clicked => { App.save-group(); } }
+    }
+}
+
+export component ImportDialog inherits Dialog {
+    property <bool> something: App.import.count > 0 || App.import.others;
+    dismissed => { App.popup = Popup.none; }
+    init => { cancel.focus(); }
+    VerticalLayout {
+        padding: 24px;
+        spacing: 12px;
+        Heading {
+            text: App.import.count > 0 ? @tr("Import {n} connection?" | "Import {n} connections?" % App.import.count)
+                : root.something ? @tr("Import groups and shared logins?") : @tr("Nothing to import");
+            font-size: 20px;
+        }
+        if App.import.unreadable == Unreadable.encrypted: Note {
+            text: @tr("The whole file is encrypted. In mRemoteNG, turn off “Encrypt complete connection file” in the properties of the top folder, save, and try again.");
+            font-size: 14px;
+        }
+        if App.import.unreadable == Unreadable.other: Note {
+            text: @tr("NexDesk could not read the file. It reads .rdp files, CSV files with a “host” column, and confCons.xml from mRemoteNG.");
+            font-size: 14px;
+        }
+        if App.import.known > 0: Note { text: @tr("You already have: {}", App.import.known); font-size: 14px; }
+        if App.import.skipped > 0: Note { text: @tr("Left out, because NexDesk cannot use them: {}", App.import.skipped); font-size: 14px; }
+        if App.import.with-password > 0: Note {
+            text: @tr("Will sign in with a shared password that you have saved: {}. Only go on if you trust the file.", App.import.with-password);
+            font-size: 14px;
+            color: Tokens.warn;
+        }
+        if App.import.with-drives > 0: Note {
+            text: @tr("Will share this computer’s drives with the server: {}. Only go on if you trust the file.", App.import.with-drives);
+            font-size: 14px;
+            color: Tokens.warn;
+        }
+        if root.something: Note { text: @tr("Passwords are not imported. NexDesk asks when you connect."); font-size: 14px; }
+    }
+    DialogFooter {
+        Rectangle { horizontal-stretch: 1; }
+        cancel := Button { text: root.something ? @tr("Cancel") : @tr("Close"); clicked => { App.popup = Popup.none; } }
+        if root.something: Button { text: @tr("Import"); look: Look.primary; clicked => { App.popup = Popup.none; App.import-now(); } }
     }
 }
 
@@ -352,7 +490,7 @@ export component NewServer inherits Dialog {
         spacing: 14px;
         Heading { text: @tr("Do you trust this server?"); font-size: 20px; }
         Note {
-            text: @tr("You have not connected to {} before. Compare the fingerprint with the one you got from whoever runs the server.", App.current.host);
+            text: @tr("You have not connected to {} before. Compare the fingerprint with the one you got from whoever runs the server.", App.key-host);
             font-size: 14px;
         }
         key := Fingerprint { label: @tr("Fingerprint ({})", App.key-kind); text: App.new-key; }
@@ -377,7 +515,7 @@ export component ChangedKey inherits Dialog {
         HorizontalLayout {
             spacing: 12px;
             VerticalLayout { alignment: center; Icon { d: Icons.warning; ink: Tokens.bad; size: 22px; } }
-            Heading { text: @tr("The key of {} has changed", App.current.name); font-size: 20px; horizontal-stretch: 1; wrap: word-wrap; }
+            Heading { text: @tr("The key of {} has changed", App.key-host); font-size: 20px; horizontal-stretch: 1; wrap: word-wrap; }
         }
         Note {
             text: @tr("NexDesk did not connect. The server may have been installed again, but someone may also be pretending to be it. Ask whoever runs the server before you go on.");

@@ -12,7 +12,26 @@ pub enum Kind {
     Raw,
 }
 
+const KINDS: [(Kind, &str); 6] = [
+    (Kind::Rdp, "rdp"),
+    (Kind::Ssh, "ssh"),
+    (Kind::Serial, "serial"),
+    (Kind::Telnet, "telnet"),
+    (Kind::Rlogin, "rlogin"),
+    (Kind::Raw, "raw"),
+];
+
 impl Kind {
+    /// The name in the database and in files.
+    pub fn name(self) -> &'static str {
+        KINDS.iter().find(|k| k.0 == self).map_or("rdp", |k| k.1)
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        let found = KINDS.iter().find(|k| k.1.eq_ignore_ascii_case(name));
+        found.map(|k| k.0)
+    }
+
     pub fn default_port(self) -> u16 {
         match self {
             Self::Rdp => 3389,
@@ -80,8 +99,13 @@ pub struct Connection {
     pub require_nla: bool,
     /// Let the server use this computer's drives.
     pub share_drives: bool,
-    /// Let the server read and set this computer's clipboard.
-    pub share_clipboard: bool,
+    /// Let the server read and set this computer's clipboard. `None` follows the group.
+    pub share_clipboard: Option<bool>,
+    /// The id of a shared login, `Some(0)` for a login of its own, or `None` for the group's.
+    pub login: Option<i64>,
+    /// The RD Gateway or the SSH jump host, as `[user@]host[:port]`. `Some("")` connects directly,
+    /// and `None` follows the group.
+    pub gateway: Option<String>,
     /// SSH: the file with the private key. Empty signs in with a password.
     pub key_file: String,
     pub serial: Serial,
@@ -106,11 +130,106 @@ impl Default for Connection {
             fullscreen: false,
             require_nla: true,
             share_drives: false,
-            share_clipboard: true,
+            share_clipboard: None,
+            login: None,
+            gateway: None,
             key_file: String::new(),
             serial: Serial::default(),
             last_used: None,
         }
+    }
+}
+
+/// A login that many connections use. Its password is saved under its id.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Login {
+    /// Negative, so that it never meets the id of a connection. Never reused.
+    pub id: i64,
+    /// `user`, `DOMAIN\user` or `user@domain`.
+    pub username: String,
+}
+
+/// What the connections in a group use when they do not say anything else.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Defaults {
+    pub group: String,
+    /// The id of a shared login.
+    pub login: Option<i64>,
+    /// For remote desktops. Both are as in `Connection::gateway`, and empty for none.
+    pub gateway: String,
+    /// For SSH.
+    pub jump_host: String,
+    pub share_clipboard: bool,
+}
+
+impl Default for Defaults {
+    fn default() -> Self {
+        Self {
+            group: String::new(),
+            login: None,
+            gateway: String::new(),
+            jump_host: String::new(),
+            share_clipboard: true,
+        }
+    }
+}
+
+impl Defaults {
+    pub fn validated(mut self) -> Result<Self, InvalidConnection> {
+        for field in [&mut self.group, &mut self.gateway, &mut self.jump_host] {
+            *field = clean(field);
+        }
+        let valid = |text: &str| text.is_empty() || Gateway::parse(text).is_some();
+        if !valid(&self.gateway) || !valid(&self.jump_host) {
+            return Err(InvalidConnection::Gateway);
+        }
+        Ok(self)
+    }
+}
+
+/// A server on the way to the one the user wants.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Gateway {
+    /// Empty uses the login of the connection.
+    pub username: String,
+    pub host: String,
+    pub port: Option<u16>,
+}
+
+impl Gateway {
+    /// Reads `[user@]host[:port]`. Strict, because ssh.exe gets these inside a command.
+    pub fn parse(text: &str) -> Option<Self> {
+        let (username, address) = text.rsplit_once('@').unwrap_or(("", text));
+        let (host, port) = match address.strip_prefix('[') {
+            Some(rest) => {
+                let (host, port) = rest.split_once(']')?;
+                match port {
+                    "" => (host, None),
+                    _ => (host, Some(port.strip_prefix(':')?)),
+                }
+            }
+            None if address.matches(':').count() == 1 => {
+                let (host, port) = address.split_once(':')?;
+                (host, Some(port))
+            }
+            None => (address, None),
+        };
+        let port = port.map(|p| p.parse().ok().filter(|p| *p != 0));
+        if text.starts_with('@') || port == Some(None) {
+            return None;
+        }
+        let safe = |text: &str, also: &str| {
+            !text.starts_with('-')
+                && text
+                    .chars()
+                    .all(|c| c.is_alphanumeric() || also.contains(c))
+        };
+        let valid = !host.is_empty() && safe(host, ".-_:") && safe(username, r"._-+@\ ");
+        valid.then(|| Self {
+            username: username.to_owned(),
+            host: host.to_owned(),
+            port: port.flatten(),
+        })
     }
 }
 
@@ -126,6 +245,13 @@ pub enum InvalidConnection {
     Port,
     #[error("the resolution must be 200 to 8192 pixels each way")]
     Resolution,
+    #[error("the gateway or jump host is not an address")]
+    Gateway,
+}
+
+/// One line without space around it. A line break would start a new setting in an .rdp file.
+fn clean(text: &str) -> String {
+    text.replace(char::is_control, " ").trim().to_owned()
 }
 
 impl Connection {
@@ -139,7 +265,23 @@ impl Connection {
             &mut self.group,
             &mut self.key_file,
         ] {
-            *field = field.trim().to_owned();
+            *field = clean(field);
+        }
+        if !self.kind.has_login() {
+            (self.login, self.gateway) = (None, None);
+        } else if self.login.is_some_and(|id| id < 0) {
+            for field in [&mut self.username, &mut self.domain, &mut self.key_file] {
+                field.clear();
+            }
+        } else if !self.username.is_empty() || !self.key_file.is_empty() {
+            // Otherwise a default of the group would take the place of what is written here.
+            self.login = Some(0);
+        }
+        self.gateway = self.gateway.map(|g| clean(&g));
+        if let Some(gateway) = self.gateway.as_deref().filter(|g| !g.is_empty())
+            && Gateway::parse(gateway).is_none()
+        {
+            return Err(InvalidConnection::Gateway);
         }
         let number = self.host.strip_prefix("COM");
         let com_port = number.is_some_and(|n| n.parse::<u16>().is_ok());
@@ -153,7 +295,10 @@ impl Connection {
         }
         // ssh.exe would read these as an option, or as a user name or address of its own.
         let ssh = self.kind == Kind::Ssh;
-        if ssh && (self.host.starts_with('-') || self.host.contains(['@', '/', '"'])) {
+        if ssh
+            && (self.host.starts_with('-')
+                || self.host.contains(|c| "@/\\\"'`$;&|<>(){}".contains(c)))
+        {
             return Err(InvalidConnection::Host);
         }
         let named = ssh && !self.key_file.is_empty() || self.kind == Kind::Rlogin;
@@ -175,6 +320,34 @@ impl Connection {
             self.name.clone_from(&self.host);
         }
         Ok(self)
+    }
+
+    /// With the shared login and the defaults of the group filled in, so nothing is `None`.
+    pub fn resolved(&self, logins: &[Login], defaults: &[Defaults]) -> Self {
+        let mut c = self.clone();
+        let none = Defaults::default();
+        let group = defaults.iter().find(|d| d.group == c.group);
+        let group = group.filter(|_| !c.group.is_empty()).unwrap_or(&none);
+        let wanted = c.login.or(group.login).filter(|_| c.kind.has_login());
+        let shared = logins.iter().find(|l| Some(l.id) == wanted);
+        if let Some(login) = shared {
+            c.username.clone_from(&login.username);
+            (c.domain, c.key_file) = Default::default();
+        }
+        c.login = Some(shared.map_or(0, |l| l.id));
+        let gateway = match c.kind {
+            Kind::Rdp => &group.gateway,
+            Kind::Ssh => &group.jump_host,
+            _ => "",
+        };
+        c.gateway.get_or_insert_with(|| gateway.to_owned());
+        c.share_clipboard.get_or_insert(group.share_clipboard);
+        c
+    }
+
+    /// Where the password of a resolved connection is saved.
+    pub fn password_id(&self) -> Option<i64> {
+        self.login.filter(|id| *id < 0).or(self.id)
     }
 }
 
@@ -254,6 +427,105 @@ mod tests {
         for host in ["", "COM", "srv", "COM1\\x"] {
             assert_eq!(serial(host).validated(), Err(InvalidConnection::Host));
         }
+    }
+
+    #[test]
+    fn a_gateway_is_an_address_with_a_user_and_a_port_if_needed() {
+        let parsed = |text: &str| {
+            let g = Gateway::parse(text)?;
+            Some(format!("{}|{}|{:?}", g.username, g.host, g.port))
+        };
+        for (text, expected) in [
+            ("gw.corp", "|gw.corp|None"),
+            ("gw:8443", "|gw|Some(8443)"),
+            (r"KG\ola@gw:22", r"KG\ola|gw|Some(22)"),
+            ("ola@kg.no@gw", "ola@kg.no|gw|None"),
+            ("fe80::1", "|fe80::1|None"),
+            ("a@[fe80::1]:22", "a|fe80::1|Some(22)"),
+        ] {
+            assert_eq!(parsed(text).as_deref(), Some(expected), "{text}");
+        }
+        for text in [
+            "",
+            "@gw",
+            "a@",
+            "gw:",
+            "gw:0",
+            "gw:x",
+            "-oProxyCommand=x",
+            "-a@gw",
+            "a b",
+            "a|b",
+            "a\"b@gw",
+            "%h",
+            "[fe80::1",
+            "[gw]22",
+        ] {
+            assert_eq!(parsed(text), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_connection_follows_its_group_unless_it_says_otherwise() {
+        let logins = [-1, -2].map(|id| Login {
+            id,
+            username: format!("login{id}"),
+        });
+        let defaults = [Defaults {
+            group: "Prod".into(),
+            login: Some(-1),
+            gateway: "gw".into(),
+            jump_host: "jump".into(),
+            share_clipboard: false,
+        }];
+        let in_group = |c: Connection| {
+            let c = Connection {
+                id: Some(7),
+                group: "Prod".into(),
+                host: "a".into(),
+                ..c
+            };
+            c.validated().unwrap().resolved(&logins, &defaults)
+        };
+        let c = in_group(Connection::default());
+        assert_eq!(
+            (c.username.as_str(), c.password_id()),
+            ("login-1", Some(-1))
+        );
+        assert_eq!(
+            (c.gateway.as_deref(), c.share_clipboard),
+            (Some("gw"), Some(false))
+        );
+        let c = in_group(Connection {
+            kind: Kind::Ssh,
+            login: Some(-2),
+            share_clipboard: Some(true),
+            ..Default::default()
+        });
+        assert_eq!(
+            (c.username.as_str(), c.password_id()),
+            ("login-2", Some(-2))
+        );
+        assert_eq!(
+            (c.gateway.as_deref(), c.share_clipboard),
+            (Some("jump"), Some(true))
+        );
+        // A user name of its own, and a login that is gone, mean the connection's own password.
+        for (username, login) in [("ola", None), ("", Some(0)), ("", Some(-9))] {
+            let c = in_group(Connection {
+                username: username.into(),
+                login,
+                gateway: Some(String::new()),
+                ..Default::default()
+            });
+            assert_eq!((c.username.as_str(), c.password_id()), (username, Some(7)));
+            assert_eq!(c.gateway.as_deref(), Some(""));
+        }
+        let c = in_group(Connection {
+            kind: Kind::Telnet,
+            ..Default::default()
+        });
+        assert_eq!((c.password_id(), c.gateway.as_deref()), (Some(7), Some("")));
     }
 
     #[test]

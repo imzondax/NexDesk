@@ -194,6 +194,12 @@ export component Home inherits Page {
                 text <=> App.query;
                 edited => { App.filter-changed(); }
             }
+            if App.filter == "g:" + App.filter-name: Button {
+                text: root.show-user ? @tr("Group defaults") : "";
+                label: @tr("Group defaults");
+                icon: Icons.settings;
+                clicked => { App.edit-group(); }
+            }
             Button { text: @tr("New connection"); icon: Icons.plus; look: Look.primary; clicked => { App.new-connection(); } }
         }
         if App.storage-error != "": Note { text: @tr("Could not read or save: {}", App.storage-error); color: Tokens.bad; }
@@ -289,6 +295,10 @@ export component Home inherits Page {
                     padding: 24px;
                     spacing: 12px;
                     Label { text: App.count-all == 0 ? @tr("No connections yet.") : @tr("No connections match."); }
+                    if App.count-all == 0: HorizontalLayout {
+                        alignment: start;
+                        Button { text: @tr("Import"); clicked => { App.choose-import(); } }
+                    }
                     if App.count-all > 0: HorizontalLayout {
                         alignment: start;
                         Button {

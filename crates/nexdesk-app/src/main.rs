@@ -11,7 +11,9 @@ mod update;
 mod when;
 mod worker;
 
-use nexdesk_core::{Connection, InvalidConnection, Kind, Serial, parse_tags};
+use nexdesk_core::{
+    Connection, Defaults, ImportError, Imported, InvalidConnection, Kind, Login, Serial, parse_tags,
+};
 use nexdesk_credentials::Credential;
 use sessions::Sessions;
 use shortcuts::Shortcut;
@@ -19,10 +21,14 @@ use slint::language::ColorScheme;
 use slint::{ComponentHandle, Global, Model, ModelRc, SharedString, VecModel, Weak};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::mpsc::{Receiver, Sender};
 use std::time::Duration;
-use ui::{App, Form, Group, Item, MainWindow, Popup, Problem, Reach, Tokens, Update, View};
+use ui::{
+    App, Form, Group, GroupForm, Import, Item, MainWindow, Popup, Problem, Reach, SharedLogin,
+    Tokens, Unreadable, Update, View,
+};
 use windows::Win32::Globalization::GetUserDefaultUILanguage;
 use windows::Win32::System::LibraryLoader::{
     LOAD_LIBRARY_SEARCH_DEFAULT_DIRS, SetDefaultDllDirectories,
@@ -48,8 +54,14 @@ const MOST_USED: usize = 4;
 struct State {
     window: Option<Weak<MainWindow>>,
     connections: Vec<Connection>,
-    /// The connections with a saved login.
+    /// The logins that many connections can use.
+    shared: Vec<Login>,
+    /// What the groups use.
+    defaults: Vec<Defaults>,
+    /// The connections and shared logins with a saved password.
     logins: BTreeSet<i64>,
+    /// Read from files, and waits until the user says yes.
+    importing: Option<Imported>,
     /// Whether the servers checked so far answered.
     online: HashMap<reach::Server, bool>,
     settings: HashMap<String, String>,
@@ -67,6 +79,17 @@ struct State {
     newer: Option<update::Version>,
     /// The version the user was last asked about.
     asked: Option<update::Version>,
+}
+
+impl State {
+    fn resolved(&self, c: &Connection) -> Connection {
+        c.resolved(&self.shared, &self.defaults)
+    }
+
+    fn defaults_of(&self, group: &str) -> Defaults {
+        let found = self.defaults.iter().find(|d| d.group == group.trim());
+        found.cloned().unwrap_or_default()
+    }
 }
 
 thread_local! {
@@ -140,7 +163,15 @@ fn full_username(c: &Connection) -> String {
     }
 }
 
-fn to_form(c: &Connection) -> Form {
+/// The place of a login in the editor's list: its own, that of the group, and then the shared ones.
+fn login_choice(login: Option<i64>, shared: &[Login]) -> i32 {
+    match login {
+        None => 1,
+        Some(id) => (shared.iter().position(|l| l.id == id)).map_or(0, |i| i as i32 + 2),
+    }
+}
+
+fn to_form(c: &Connection, shared: &[Login]) -> Form {
     let (width, height) = c.resolution.unwrap_or((1920, 1080));
     let (host, com) = if c.kind == Kind::Serial {
         ("", c.host.as_str())
@@ -176,12 +207,25 @@ fn to_form(c: &Connection) -> Form {
         fixed_size: slint::format!("{width} × {height}"),
         require_nla: c.require_nla,
         share_drives: c.share_drives,
-        share_clipboard: c.share_clipboard,
+        clipboard: match c.share_clipboard {
+            None => 0,
+            Some(true) => 1,
+            Some(false) => 2,
+        },
+        login: login_choice(c.login, shared),
+        gateway: c.gateway.as_deref().unwrap_or_default().into(),
+        direct: c.gateway.as_deref() == Some(""),
         remember: false,
     }
 }
 
-fn from_form(form: &Form, id: Option<i64>) -> Result<Connection, InvalidConnection> {
+/// `group` is what the group in the form uses.
+fn from_form(
+    form: &Form,
+    id: Option<i64>,
+    shared: &[Login],
+    group: &Defaults,
+) -> Result<Connection, InvalidConnection> {
     let fixed = || {
         let (width, height) = form.fixed_size.split_once(" × ")?;
         Some((width.parse().ok()?, height.parse().ok()?))
@@ -194,13 +238,25 @@ fn from_form(form: &Form, id: Option<i64>) -> Result<Connection, InvalidConnecti
     let kind = KINDS.iter().find(|k| k.1 == form.kind);
     let kind = kind.map_or(Kind::Rdp, |k| k.0);
     let (rdp, ssh, serial) = (kind == Kind::Rdp, kind == Kind::Ssh, kind == Kind::Serial);
-    if ssh && form.with_key && form.key_file.trim().is_empty() {
+    let login = match form.login {
+        0 => Some(0),
+        1 => None,
+        i => shared.get(i as usize - 2).map(|l| l.id).or(Some(0)),
+    };
+    let own = !kind.has_login() || login.or(group.login).unwrap_or(0) == 0;
+    let group_gateway = if ssh {
+        &group.jump_host
+    } else {
+        &group.gateway
+    };
+    let direct = form.direct && (!group_gateway.is_empty() || form.gateway.trim().is_empty());
+    if own && ssh && form.with_key && form.key_file.trim().is_empty() {
         return Err(InvalidConnection::KeyFile);
     }
     Connection {
         id,
         kind,
-        key_file: shown(&form.key_file, ssh && form.with_key),
+        key_file: shown(&form.key_file, own && ssh && form.with_key),
         serial: if serial {
             Serial {
                 speed: form.speed.parse().unwrap_or_default(),
@@ -225,8 +281,11 @@ fn from_form(form: &Form, id: Option<i64>) -> Result<Connection, InvalidConnecti
             let port = form.port.trim().parse();
             port.map_err(|_| InvalidConnection::Port)?
         },
-        username: shown(&form.username, kind.has_login() || kind == Kind::Rlogin),
-        domain: shown(&form.domain, rdp),
+        username: shown(
+            &form.username,
+            own && (kind.has_login() || kind == Kind::Rlogin),
+        ),
+        domain: shown(&form.domain, own && rdp),
         group: form.group.to_string(),
         tags: parse_tags(&form.tags),
         favourite: form.favourite,
@@ -234,7 +293,16 @@ fn from_form(form: &Form, id: Option<i64>) -> Result<Connection, InvalidConnecti
         fullscreen: form.display == 1 && rdp,
         require_nla: form.require_nla,
         share_drives: form.share_drives,
-        share_clipboard: form.share_clipboard,
+        share_clipboard: match form.clipboard {
+            0 => None,
+            on => Some(on == 1),
+        },
+        login,
+        gateway: match form.gateway.trim() {
+            _ if direct => Some(String::new()),
+            "" => None,
+            gateway => Some(gateway.to_owned()),
+        },
         last_used: None,
     }
     .validated()
@@ -266,12 +334,15 @@ fn matches(c: &Connection, filter: &str, query: &str, now: i64) -> bool {
 }
 
 /// The connections whose servers are checked: the most used, which come first, and all favourites.
-fn checked(connections: &[Connection]) -> impl Iterator<Item = &Connection> {
-    let all = connections.iter().enumerate();
+fn checked(state: &State) -> impl Iterator<Item = &Connection> {
+    let all = state.connections.iter().enumerate();
+    // Only the gateway can tell whether a server behind it answers.
+    let direct = |c: &&Connection| state.resolved(c).gateway.is_none_or(|g| g.is_empty());
     // A raw port may belong to a printer, or to equipment that only takes one connection.
     all.filter(|(i, c)| *i < MOST_USED || c.favourite)
         .map(|(_, c)| c)
         .filter(|c| !matches!(c.kind, Kind::Serial | Kind::Raw))
+        .filter(direct)
 }
 
 fn reach_of(state: &State, c: &Connection) -> Reach {
@@ -285,9 +356,7 @@ fn reach_of(state: &State, c: &Connection) -> Reach {
 /// Checks the servers whose circles are on screen.
 fn check_servers(window: &MainWindow) {
     STATE.with_borrow_mut(|s| {
-        let servers: BTreeSet<_> = checked(&s.connections)
-            .map(|c| (c.host.clone(), c.port))
-            .collect();
+        let servers: BTreeSet<_> = checked(s).map(|c| (c.host.clone(), c.port)).collect();
         s.online.retain(|server, _| servers.contains(server));
         let home = window.global::<App>().get_view() == View::Home;
         if let Some(checks) = &s.checks
@@ -397,7 +466,9 @@ fn show_list(window: &MainWindow) {
     };
     let (filter, query) = (app.get_filter(), app.get_query());
     STATE.with_borrow(|state| {
-        let all = &state.connections;
+        let all: Vec<Connection> = (state.connections.iter())
+            .map(|c| state.resolved(c))
+            .collect();
         let item = |c: &Connection| Item {
             id: c.id.unwrap_or(0) as i32,
             name: c.name.as_str().into(),
@@ -405,12 +476,14 @@ fn show_list(window: &MainWindow) {
             username: full_username(c).into(),
             kind: shown_kind(c.kind),
             favourite: c.favourite,
-            password_saved: c.id.is_some_and(|id| state.logins.contains(&id)),
+            password_saved: c.password_id().is_some_and(|id| state.logins.contains(&id)),
             used: used(c),
             status: sessions::status_of(&state.sessions, c.id),
             reach: reach_of(state, c),
         };
-        let mut groups = BTreeMap::<&str, i32>::new();
+        // A group that only has defaults is there too, so that they can be found and removed.
+        let empty = state.defaults.iter().map(|d| (d.group.as_str(), 0));
+        let mut groups: BTreeMap<&str, i32> = empty.collect();
         for c in all.iter().filter(|c| !c.group.is_empty()) {
             *groups.entry(&c.group).or_default() += 1;
         }
@@ -435,6 +508,219 @@ fn show_list(window: &MainWindow) {
     });
 }
 
+/// Fills the list of shared logins in the settings.
+fn show_logins(window: &MainWindow) {
+    let logins = STATE.with_borrow(|s| {
+        let login = |l: &Login| SharedLogin {
+            id: l.id as i32,
+            name: l.username.as_str().into(),
+            password_saved: s.logins.contains(&l.id),
+            used: (s.connections.iter())
+                .filter(|c| s.resolved(c).login == Some(l.id))
+                .count() as i32,
+        };
+        s.shared.iter().map(login).collect::<Vec<_>>()
+    });
+    let app = window.global::<App>();
+    app.set_logins(ModelRc::new(VecModel::from(logins)));
+}
+
+/// What to choose from: `first`, and then the shared logins.
+fn shared_names(mut first: Vec<SharedString>) -> ModelRc<SharedString> {
+    STATE.with_borrow(|s| first.extend(s.shared.iter().map(|l| (&l.username).into())));
+    ModelRc::new(VecModel::from(first))
+}
+
+fn group_form(name: &str) -> GroupForm {
+    STATE.with_borrow(|s| {
+        let d = s.defaults_of(name);
+        let place = s.shared.iter().position(|l| Some(l.id) == d.login);
+        GroupForm {
+            name: name.into(),
+            login: place.map_or(0, |i| i as i32 + 1),
+            login_name: place.map_or("", |i| &s.shared[i].username).into(),
+            gateway: d.gateway.into(),
+            jump_host: d.jump_host.into(),
+            share_clipboard: d.share_clipboard,
+        }
+    })
+}
+
+/// Opens the defaults of the group on the home page.
+fn edit_group(window: &MainWindow) {
+    let app = window.global::<App>();
+    app.set_group_form(group_form(&app.get_filter_name()));
+    let logins = shared_names(vec![app.invoke_no_login_text()]);
+    app.set_group_logins(logins);
+    app.set_problem(Problem::None);
+    app.set_popup(Popup::Group);
+}
+
+fn save_group(window: &MainWindow) {
+    let app = window.global::<App>();
+    let form = app.get_group_form();
+    let login = STATE.with_borrow(|s| {
+        let place = usize::try_from(form.login - 1).ok()?;
+        s.shared.get(place).map(|l| l.id)
+    });
+    let defaults = |gateway: &str, jump_host: &str| Defaults {
+        group: form.name.to_string(),
+        login,
+        gateway: gateway.to_owned(),
+        jump_host: jump_host.to_owned(),
+        share_clipboard: form.share_clipboard,
+    };
+    if defaults(&form.gateway, "").validated().is_err() {
+        app.set_problem(Problem::Gateway);
+    } else if defaults("", &form.jump_host).validated().is_err() {
+        app.set_problem(Problem::JumpHost);
+    } else {
+        send(Command::SaveDefaults(defaults(
+            &form.gateway,
+            &form.jump_host,
+        )));
+        app.set_popup(Popup::None);
+    }
+}
+
+/// Runs a file dialog on its own thread, and `done` with its result on the UI thread.
+fn in_dialog<T: Send + 'static>(
+    dialog: impl FnOnce(isize) -> Option<T> + Send + 'static,
+    done: impl FnOnce(&MainWindow, T) + Send + 'static,
+) {
+    let owner = host::handle();
+    std::thread::spawn(move || {
+        if let Some(result) = dialog(owner) {
+            // Fails only while the app is closing.
+            let _ = slint::invoke_from_event_loop(move || with_window(|w| done(w, result)));
+        }
+    });
+}
+
+fn read_files(files: &[PathBuf], require_nla: bool) -> Result<Imported, Unreadable> {
+    let mut all = Imported::default();
+    for file in files {
+        let bytes = std::fs::read(file).map_err(|_| Unreadable::Other)?;
+        let name = file.file_name().unwrap_or_default().to_string_lossy();
+        let read = nexdesk_core::parse_file(&name, &bytes, require_nla);
+        all.append(read.map_err(|e| match e {
+            ImportError::Encrypted => Unreadable::Encrypted,
+            ImportError::Unknown => Unreadable::Other,
+        })?);
+    }
+    Ok(all)
+}
+
+fn choose_import(window: &MainWindow) {
+    let require_nla = window.global::<App>().get_require_nla();
+    in_dialog(
+        move |owner| {
+            let files = host::open_files(owner, PathBuf::new(), "*.rdp;*.csv;*.xml", true);
+            (!files.is_empty()).then(|| read_files(&files, require_nla))
+        },
+        show_import,
+    );
+}
+
+/// Tells what is in the files before anything is saved.
+fn show_import(window: &MainWindow, read: Result<Imported, Unreadable>) {
+    let summary = STATE.with_borrow_mut(|s| {
+        let mut file = match read {
+            Ok(file) => file,
+            Err(unreadable) => {
+                return Import {
+                    unreadable,
+                    ..Default::default()
+                };
+            }
+        };
+        let known = file.drop_known(&s.connections);
+        let count = |f: &dyn Fn(&Connection) -> bool| {
+            file.connections.iter().filter(|c| f(c)).count() as i32
+        };
+        let summary = Import {
+            unreadable: Unreadable::None,
+            count: file.connections.len() as i32,
+            known: known as i32,
+            skipped: file.skipped as i32,
+            with_password: count(&|c| gets_saved_password(s, &file, c)),
+            with_drives: count(&|c| c.share_drives),
+            others: !file.logins.is_empty() || !file.defaults.is_empty(),
+        };
+        s.importing = Some(file);
+        summary
+    });
+    let app = window.global::<App>();
+    app.set_import(summary);
+    app.set_popup(Popup::Import);
+}
+
+/// Whether a connection from a file would sign in with a shared password that is saved here.
+fn gets_saved_password(state: &State, file: &Imported, c: &Connection) -> bool {
+    let name = |logins: &[Login], id: Option<i64>| {
+        let login = logins.iter().find(|l| Some(l.id) == id);
+        login.map(|l| l.username.to_lowercase())
+    };
+    let here = state.defaults.iter().find(|d| d.group == c.group);
+    let there = file.defaults.iter().find(|d| d.group == c.group);
+    let username = match (c.login, here, there) {
+        (Some(_), ..) => name(&file.logins, c.login),
+        // The defaults that exist stay as they are.
+        (None, Some(d), _) => name(&state.shared, d.login),
+        (None, None, Some(d)) => name(&file.logins, d.login),
+        _ => None,
+    };
+    let saved = |l: &&Login| state.logins.contains(&l.id);
+    c.kind.has_login()
+        && (state.shared.iter().filter(saved)).any(|l| Some(l.username.to_lowercase()) == username)
+}
+
+/// Writes a file where the user chooses.
+fn export(name: String, content: Vec<u8>) {
+    in_dialog(
+        move |owner| {
+            let file = host::save_file(owner, &name)?;
+            std::fs::write(file, content).err()
+        },
+        |window, error| {
+            let app = window.global::<App>();
+            app.set_storage_error(slint::format!("{error}"));
+        },
+    );
+}
+
+fn export_all() {
+    let text =
+        STATE.with_borrow(|s| nexdesk_core::export_csv(&s.connections, &s.shared, &s.defaults));
+    export("nexdesk.csv".into(), text.into_bytes());
+}
+
+/// Saves the connection in the editor, as it was last saved, in a file for Windows' own client.
+fn export_one() {
+    let file = STATE.with_borrow(|s| {
+        let c = s.connections.iter().find(|c| c.id == s.editing)?;
+        let name = format!("{}.rdp", worker::file_name(&c.name));
+        Some((name, nexdesk_core::export_rdp(&s.resolved(c))))
+    });
+    if let Some((name, content)) = file {
+        export(name, content);
+    }
+}
+
+fn open_logs() {
+    // The folder is not there before the first log.
+    let opened = worker::log_folder().and_then(|folder| {
+        std::fs::create_dir_all(&folder)?;
+        let windows = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+        let explorer = PathBuf::from(windows).join("explorer.exe");
+        std::process::Command::new(explorer).arg(folder).spawn()?;
+        Ok(())
+    });
+    if let Err(e) = opened {
+        with_window(|w| handle(w, Reply::Failed(e.into())));
+    }
+}
+
 fn strings<'a>(list: impl IntoIterator<Item = &'a String>) -> ModelRc<SharedString> {
     let list: Vec<SharedString> = list.into_iter().map(Into::into).collect();
     ModelRc::new(VecModel::from(list))
@@ -452,7 +738,7 @@ fn edit(window: &MainWindow, id: Option<i64>) {
             .connections
             .iter()
             .find(|c| id.is_some() && c.id == id);
-        app.set_form(to_form(saved.unwrap_or(&new)));
+        app.set_form(to_form(saved.unwrap_or(&new), &state.shared));
         app.set_is_saved(saved.is_some());
         app.set_password_saved(id.is_some_and(|id| state.logins.contains(&id)));
         state.editing = saved.and(id);
@@ -496,13 +782,20 @@ fn save(window: &MainWindow) {
         return; // A second click would save a new connection twice.
     }
     let (form, password) = (app.get_form(), app.get_password());
+    let connection = STATE.with_borrow(|s| {
+        let group = s.defaults_of(&form.group);
+        let connection = from_form(&form, id, &s.shared, &group)?;
+        let own = s.resolved(&connection).login == Some(0);
+        Ok((connection, own))
+    });
     let typed = form.kind == ui::Kind::Ssh
+        && matches!(connection, Ok((_, true)))
         && !form.with_key
         && !app.get_password_saved()
         && !password.is_empty();
-    let problem = match from_form(&form, id) {
-        Ok(c) if typed && c.username.is_empty() => Problem::Username,
-        Ok(connection) => {
+    let problem = match connection {
+        Ok((c, _)) if typed && c.username.is_empty() => Problem::Username,
+        Ok((connection, _)) => {
             STATE.with_borrow_mut(|s| s.saving = true);
             let login = typed.then(|| Credential {
                 username: connection.username.clone(),
@@ -514,6 +807,7 @@ fn save(window: &MainWindow) {
         Err(InvalidConnection::Port) => Problem::Port,
         Err(InvalidConnection::Username) => Problem::Username,
         Err(InvalidConnection::KeyFile) => Problem::KeyFile,
+        Err(InvalidConnection::Gateway) => Problem::Gateway,
         // The editor only offers sizes that are valid.
         Err(InvalidConnection::Host | InvalidConnection::Resolution) => Problem::Host,
     };
@@ -525,6 +819,8 @@ fn handle(window: &MainWindow, reply: Reply) {
     let saving = STATE.with_borrow_mut(|s| std::mem::take(&mut s.saving));
     let Loaded {
         list,
+        shared,
+        defaults,
         logins,
         settings,
         stored,
@@ -540,6 +836,8 @@ fn handle(window: &MainWindow, reply: Reply) {
     app.set_storage_error(problem.unwrap_or_default());
     let editing = STATE.with_borrow_mut(|state| {
         state.connections = list;
+        state.shared = shared;
+        state.defaults = defaults;
         state.logins = logins;
         state.settings = settings;
         state.editing.is_some_and(|id| state.logins.contains(&id))
@@ -548,11 +846,16 @@ fn handle(window: &MainWindow, reply: Reply) {
     apply_look(window);
     check_servers(window);
     show_list(window);
+    show_logins(window);
     sessions::refresh_tabs(window);
     if saving && let Some(id) = stored {
         app.set_popup(Popup::None);
         let form = app.get_form();
-        if form.remember && form.kind == ui::Kind::Rdp {
+        let own = STATE.with_borrow(|s| {
+            let saved = s.connections.iter().find(|c| c.id == Some(id));
+            saved.is_some_and(|c| s.resolved(c).login == Some(0))
+        });
+        if form.remember && form.kind == ui::Kind::Rdp && own {
             sessions::save_login(window, id);
         }
     }
@@ -571,6 +874,7 @@ fn apply_look(window: &MainWindow) {
     let _ = slint::select_bundled_translation(&language);
     app.set_language(language.into());
     app.set_require_nla(setting("require-nla").is_none_or(|v| v != "0"));
+    app.set_log(setting("log").is_some_and(|v| v == "1"));
     let scheme = match theme.as_str() {
         "light" => ColorScheme::Light,
         "dark" => ColorScheme::Dark,
@@ -618,6 +922,7 @@ fn press(shortcut: Shortcut) {
 fn attach() {
     with_window(|window| {
         if host::attach(window.window()) {
+            host::see_through(window.get_see_through());
             host::on_layout(|| {
                 let _ = slint::invoke_from_event_loop(|| with_window(sessions::place));
             });
@@ -671,6 +976,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     app.set_version(env!("CARGO_PKG_VERSION").into());
     app.set_licences(include_str!("../licences.txt").into());
     Tokens::get(&window).on_glow(backdrop::picture);
+    window.on_see_through_changed(|| with_window(|w| host::see_through(w.get_see_through())));
     apply_look(&window);
 
     app.on_filter_changed(|| with_window(show_list));
@@ -713,24 +1019,41 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
     app.on_find_ports(find_ports);
     app.on_browse_key(|| {
-        let owner = host::handle();
-        std::thread::spawn(move || {
-            let Some(file) = host::pick_key_file(owner) else {
-                return;
-            };
-            // Fails only while the app is closing.
-            let _ = slint::invoke_from_event_loop(move || {
-                with_window(|w| {
-                    let app = w.global::<App>();
-                    let key_file = file.into();
-                    app.set_form(Form {
-                        key_file,
-                        ..app.get_form()
-                    });
-                });
+        in_dialog(host::pick_key_file, |w, file| {
+            let app = w.global::<App>();
+            let key_file = file.into();
+            app.set_form(Form {
+                key_file,
+                ..app.get_form()
             });
         });
     });
+    app.on_group_of(|name| group_form(&name));
+    let weak = window.as_weak();
+    app.on_login_choices(move |group| {
+        let Some(window) = weak.upgrade() else {
+            return ModelRc::default();
+        };
+        let app = window.global::<App>();
+        let group = app.invoke_group_login_text(group_form(&group).login_name);
+        shared_names(vec![app.invoke_own_login_text(), group])
+    });
+    app.on_edit_group(|| with_window(edit_group));
+    app.on_save_group(|| with_window(save_group));
+    app.on_change_login(|id| {
+        let id = Some(i64::from(id)).filter(|id| *id != 0);
+        with_window(|w| sessions::save_shared_login(w, id));
+    });
+    app.on_delete_login(|id| send(Command::DeleteLogin(id.into())));
+    app.on_choose_import(|| with_window(choose_import));
+    app.on_import_now(|| {
+        if let Some(file) = STATE.with_borrow_mut(|s| s.importing.take()) {
+            send(Command::Import(file));
+        }
+    });
+    app.on_export_all(export_all);
+    app.on_export_one(export_one);
+    app.on_open_logs(open_logs);
     app.on_answer(|yes| with_window(|w| sessions::answer(w, yes)));
     app.on_popup_closed(|| {
         with_window(|w| {
@@ -741,7 +1064,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
     app.on_forget_all(|| send(Command::ForgetAll));
     app.on_set(|key, value| {
-        let key = ["theme", "language", "require-nla"]
+        let key = ["theme", "language", "require-nla", "log"]
             .into_iter()
             .find(|k| key == *k);
         if let Some(key) = key {
@@ -809,21 +1132,28 @@ mod tests {
             fullscreen: false,
             require_nla: false,
             share_drives: true,
-            share_clipboard: false,
+            share_clipboard: Some(false),
+            login: Some(0),
+            gateway: Some("gw".into()),
             last_used: None,
         }
+    }
+
+    /// Through the editor and back.
+    fn edited(c: &Connection) -> Result<Connection, InvalidConnection> {
+        from_form(&to_form(c, &[]), Some(7), &[], &Defaults::default())
     }
 
     #[test]
     fn form_round_trip_keeps_every_field() {
         let c = example();
-        assert_eq!(from_form(&to_form(&c), Some(7)), Ok(c));
+        assert_eq!(edited(&c), Ok(c));
         let c = Connection {
             resolution: None,
             fullscreen: true,
             ..example()
         };
-        assert_eq!(from_form(&to_form(&c), Some(7)), Ok(c));
+        assert_eq!(edited(&c), Ok(c));
         let c = Connection {
             kind: Kind::Ssh,
             key_file: "C:\\k".into(),
@@ -831,24 +1161,26 @@ mod tests {
             resolution: None,
             ..example()
         };
-        assert_eq!(from_form(&to_form(&c), Some(7)), Ok(c));
+        assert_eq!(edited(&c), Ok(c));
         let mut c = Connection {
             kind: Kind::Telnet,
             username: String::new(),
             domain: String::new(),
             resolution: None,
+            login: None,
+            gateway: None,
             ..example()
         };
         for kind in [Kind::Telnet, Kind::Raw] {
             c.kind = kind;
-            assert_eq!(from_form(&to_form(&c), Some(7)), Ok(c.clone()));
+            assert_eq!(edited(&c), Ok(c.clone()));
         }
         let rlogin = Connection {
             kind: Kind::Rlogin,
             username: "ola".into(),
             ..c.clone()
         };
-        assert_eq!(from_form(&to_form(&rlogin), Some(7)), Ok(rlogin));
+        assert_eq!(edited(&rlogin), Ok(rlogin));
         c.kind = Kind::Serial;
         (c.host, c.port) = ("COM12".into(), 0);
         c.serial = Serial {
@@ -858,17 +1190,82 @@ mod tests {
             stop_bits: 1,
             flow: 3,
         };
-        assert_eq!(from_form(&to_form(&c), Some(7)), Ok(c.clone()));
-        let mut form = to_form(&c);
+        assert_eq!(edited(&c), Ok(c.clone()));
+        let mut form = to_form(&c, &[]);
         form.com = "COM12 – USB Serial Port".into();
-        assert_eq!(from_form(&form, Some(7)), Ok(c));
+        assert_eq!(from_form(&form, Some(7), &[], &Defaults::default()), Ok(c));
     }
 
     #[test]
     fn an_unreadable_port_is_reported() {
-        let mut form = to_form(&example());
+        let mut form = to_form(&example(), &[]);
         form.port = "70000".into();
-        assert_eq!(from_form(&form, None), Err(InvalidConnection::Port));
+        let c = from_form(&form, None, &[], &Defaults::default());
+        assert_eq!(c, Err(InvalidConnection::Port));
+    }
+
+    #[test]
+    fn the_editor_keeps_what_follows_the_group_and_drops_what_it_hides() {
+        let shared = [Login {
+            id: -4,
+            username: "admin".into(),
+        }];
+        let group = Defaults {
+            login: Some(-4),
+            gateway: "gw".into(),
+            ..Default::default()
+        };
+        let mut form = to_form(&Connection::default(), &shared);
+        form.host = "a".into();
+        let c = from_form(&form, None, &shared, &group).unwrap();
+        assert_eq!((c.login, c.gateway, c.share_clipboard), (None, None, None));
+        // Typed before the group was chosen, and no longer on screen.
+        form.username = "ola".into();
+        form.gateway = "other".into();
+        form.direct = true;
+        let c = from_form(&form, None, &shared, &group).unwrap();
+        assert_eq!((c.login, c.username.as_str()), (None, ""));
+        assert_eq!(c.gateway.as_deref(), Some(""));
+        form.login = 2;
+        let c = from_form(&form, None, &shared, &Defaults::default()).unwrap();
+        assert_eq!((c.login, c.gateway.as_deref()), (Some(-4), Some("other")));
+        assert_eq!(to_form(&c, &shared).login, 2);
+        assert_eq!(to_form(&c, &[]).login, 0);
+    }
+
+    #[test]
+    fn an_import_tells_when_it_would_use_a_saved_password() {
+        let login = |id, username: &str| Login {
+            id,
+            username: username.into(),
+        };
+        let prod = |login| Defaults {
+            group: "Prod".into(),
+            login: Some(login),
+            ..Default::default()
+        };
+        let file = Imported {
+            logins: vec![login(-1, "ADMIN"), login(-2, "other")],
+            ..Default::default()
+        };
+        let mut state = State {
+            shared: vec![login(-9, "admin")],
+            ..Default::default()
+        };
+        let named = Connection {
+            login: Some(-1),
+            ..Default::default()
+        };
+        let grouped = Connection {
+            group: "Prod".into(),
+            ..Default::default()
+        };
+        assert!(!gets_saved_password(&state, &file, &named));
+        state.logins.insert(-9);
+        assert!(gets_saved_password(&state, &file, &named));
+        assert!(!gets_saved_password(&state, &file, &grouped));
+        state.defaults.push(prod(-9));
+        assert!(gets_saved_password(&state, &file, &grouped));
     }
 
     #[test]

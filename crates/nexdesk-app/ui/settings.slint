@@ -1,7 +1,7 @@
 // NexDesk, KG Tech
-import { Tokens } from "tokens.slint";
+import { Tokens, Icons } from "tokens.slint";
 import { Button, Divider, Heading, Keys, Label, Look, Note, Page, Segments, Switch } from "controls.slint";
-import { App, Popup, Update } from "app.slint";
+import { App, Popup, SharedLogin, Update } from "app.slint";
 
 component Row inherits HorizontalLayout {
     in property <string> title;
@@ -17,6 +17,27 @@ component Row inherits HorizontalLayout {
         horizontal-stretch: 0;
         alignment: center;
         @children
+    }
+}
+
+component LoginRow inherits Row {
+    in property <SharedLogin> login;
+    property <bool> confirm-delete;
+    title: login.name;
+    note: login.password-saved ? @tr("Used by {n} connection" | "Used by {n} connections" % login.used)
+        : @tr("Used by {n} connection. No saved password" | "Used by {n} connections. No saved password" % login.used);
+    HorizontalLayout {
+        spacing: 8px;
+        Button { text: @tr("Change"); label: @tr("Change {}", root.login.name); clicked => { App.change-login(root.login.id); } }
+        // Also removes the password, so it takes two clicks.
+        Button {
+            text: root.confirm-delete ? @tr("Delete permanently") : @tr("Delete");
+            label: self.text + " " + root.login.name;
+            look: root.confirm-delete ? Look.solid-danger : Look.ghost-danger;
+            clicked => {
+                if (root.confirm-delete) { App.delete-login(root.login.id); } else { root.confirm-delete = true; }
+            }
+        }
     }
 }
 
@@ -78,6 +99,30 @@ export component Settings inherits Page {
                 }
                 VerticalLayout {
                     spacing: 16px;
+                    Heading { text: @tr("Connections"); }
+                    Row {
+                        title: @tr("Import");
+                        note: @tr("From .rdp files, CSV, and confCons.xml from mRemoteNG. Passwords are not imported.");
+                        Button { text: @tr("Import"); clicked => { App.choose-import(); } }
+                    }
+                    Row {
+                        title: @tr("Export");
+                        note: @tr("Connections, groups and shared logins as CSV, for a backup or a colleague. Passwords are not in the file, but server and user names are.");
+                        Button { text: @tr("Export"); clicked => { App.export-all(); } }
+                    }
+                }
+                VerticalLayout {
+                    spacing: 16px;
+                    Heading { text: @tr("Shared logins"); }
+                    Row {
+                        title: @tr("One login for many connections");
+                        note: @tr("Choose it in a connection or as the default of a group. Change the password here, and it is changed for all of them.");
+                        Button { text: @tr("New shared login"); icon: Icons.plus; clicked => { App.change-login(0); } }
+                    }
+                    for login in App.logins: LoginRow { login: login; }
+                }
+                VerticalLayout {
+                    spacing: 16px;
                     Heading { text: @tr("Security"); }
                     Row {
                         title: @tr("Require Network Level Authentication");
@@ -92,6 +137,22 @@ export component Settings inherits Page {
                         title: @tr("Saved passwords");
                         note: @tr("Kept in Windows Credential Manager, not in NexDesk’s own files.");
                         Button { text: @tr("Forget all"); look: Look.danger; clicked => { App.popup = Popup.forget; } }
+                    }
+                    Row {
+                        title: @tr("Log terminals to files");
+                        note: @tr("Saves everything that new SSH, serial, Telnet, Rlogin and Raw sessions show, also secrets on the screen. The files stay on this computer until you delete them.");
+                        HorizontalLayout {
+                            spacing: 12px;
+                            Button { text: @tr("Open folder"); clicked => { App.open-logs(); } }
+                            VerticalLayout {
+                                alignment: center;
+                                Switch {
+                                    label: @tr("Log terminals to files");
+                                    checked: App.log;
+                                    clicked => { App.set("log", App.log ? "0" : "1"); }
+                                }
+                            }
+                        }
                     }
                 }
                 VerticalLayout {

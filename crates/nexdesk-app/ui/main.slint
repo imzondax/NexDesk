@@ -5,7 +5,7 @@ import { Button, Dot, Heading, Icon, Label, Logo, Look, NavItem, Note, Press, St
 import { App, Kind, Popup, PortProblem, View } from "app.slint";
 import { Home } from "home.slint";
 import { Settings } from "settings.slint";
-import { About, ChangedKey, Editor, ForgetAll, Licences, NewServer, UpdateDialog } from "dialogs.slint";
+import { About, ChangedKey, Editor, ForgetAll, GroupDefaults, ImportDialog, Licences, NewServer, UpdateDialog } from "dialogs.slint";
 export { App, Tokens }
 export { QuickSwitch, FullBar } from "overlays.slint";
 
@@ -36,7 +36,6 @@ component SessionTab inherits Press {
             text: root.name;
             horizontal-stretch: 1;
             min-width: 0px;
-            color: root.current ? Tokens.text : Tokens.text-2;
             font-weight: root.current ? 600 : 400;
         }
         VerticalLayout {
@@ -65,7 +64,12 @@ export component MainWindow inherits Window {
     min-height: 480px;
     default-font-family: Tokens.font;
     default-font-size: 14px;
-    background: Tokens.backdrop;
+    background: see-through ? transparent : Tokens.backdrop;
+
+    // Not with a remote desktop: Windows draws it without transparency, and would mix in what is behind.
+    out property <bool> see-through: Tokens.glass && (App.view != View.session || App.current.kind != Kind.rdp);
+    callback see-through-changed();
+    changed see-through => { root.see-through-changed(); }
 
     // Where the native session window goes.
     out property <length> area-x: area.absolute-position.x;
@@ -100,6 +104,7 @@ export component MainWindow inherits Window {
         height: 100%;
         source: Tokens.glow(Tokens.dark);
         image-fit: fill;
+        opacity: root.see-through ? Tokens.cover : 1;
     }
 
     // Takes the keyboard when a page has nothing better to give it to.
@@ -330,6 +335,8 @@ export component MainWindow inherits Window {
                                         : App.current.port-problem == PortProblem.settings ? @tr("The port does not work with these settings. Edit the connection and choose other ones. Your other sessions are not affected.")
                                         : App.current.status != Status.bad ? @tr("Checking the server and signing in.")
                                         : App.current.no-ssh ? @tr("Windows’ OpenSSH client is missing or too old. NexDesk needs version 8.4 or newer. Add it in Windows Settings, under Optional features.")
+                                        : App.current.gateway != "" && App.current.bad-login ? @tr("{} is on the way to the server, and did not accept the login. Your other sessions are not affected.", App.current.gateway)
+                                        : App.current.gateway != "" && App.current.silent-port > 0 ? @tr("{} is on the way to the server, and did not answer. Your other sessions are not affected.", App.current.gateway)
                                         : App.current.bad-login && App.current.with-key ? @tr("The server did not accept the key or the user name, or the key’s password was wrong. Your other sessions are not affected.")
                                         : App.current.no-password ? @tr("The server does not accept passwords. Edit the connection and choose a key file. Your other sessions are not affected.")
                                         : App.current.bad-login ? @tr("Wrong user name or password. Your other sessions are not affected.")
@@ -362,4 +369,6 @@ export component MainWindow inherits Window {
     if App.popup == Popup.update: UpdateDialog { }
     if App.popup == Popup.new-server: NewServer { }
     if App.popup == Popup.changed-key: ChangedKey { }
+    if App.popup == Popup.group: GroupDefaults { }
+    if App.popup == Popup.import: ImportDialog { }
 }

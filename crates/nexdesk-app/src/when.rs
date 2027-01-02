@@ -43,6 +43,15 @@ pub fn clock(used: i64) -> String {
     format!("{:02}:{:02}", time.wHour, time.wMinute)
 }
 
+/// The date and time for the name of a file, which sorts by time.
+pub fn stamp(unix: i64) -> String {
+    let t = local(unix);
+    format!(
+        "{:04}-{:02}-{:02} {:02}.{:02}.{:02}",
+        t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond
+    )
+}
+
 /// The weekday within the last week, otherwise the date.
 pub fn date(used: i64, now: i64, norwegian: bool) -> String {
     let (time, today) = (local(used), local(now));
@@ -80,6 +89,7 @@ mod tests {
 
     #[test]
     fn counts_calendar_days_and_words_dates() {
+        assert!(stamp(NOW).starts_with("2026-12-28 1"));
         assert_eq!(days_ago(NOW, NOW), 0);
         assert_eq!(days_ago(NOW - DAY, NOW), 1);
         assert_eq!(date(NOW - 3 * DAY, NOW, false), "Friday");

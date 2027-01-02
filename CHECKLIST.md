@@ -49,3 +49,15 @@ Signing in can take over a session that is already open on that server.
 
 30. [ ] In a terminal, try Ctrl+Shift+C and V, Ctrl+Plus, Ctrl+Minus and Ctrl+0, Ctrl+Shift+T and W, and F11.
 31. [ ] In a remote desktop, F11 and Ctrl+Shift+W go to the server and not to NexDesk.
+
+## Import, gateways, shared logins, logs and groups
+
+32. [ ] In mRemoteNG, save your connections, and import `confCons.xml` in Settings. Folders are groups, and the count is right. Import it again: nothing is added.
+33. [ ] Export, and open the file in Excel. It has no passwords, and æ, ø and å are right.
+34. [ ] Choose "Export as .rdp" in a connection, and open the file with Windows' own client. It connects to the same server.
+35. [ ] Connect through a real RD Gateway, first with the right password and then with a wrong one. The message says that the gateway did not accept the login.
+36. [ ] Connect through a real SSH jump host, with a password and with a key file. NexDesk shows a fingerprint for each server the first time.
+37. [ ] Add a shared login, and use it for two servers. Change the password in Settings: both connect with the new one.
+38. [ ] Give a group a login and turn its clipboard off. A server in the group signs in with that login, and copying does not work.
+39. [ ] Turn on logs and run a few commands over SSH. The file is readable and has no colour codes.
+40. [ ] With another window behind NexDesk, it shows faintly through the home page, Settings and terminals, but not through a remote desktop, also after switching back and forth and in full screen. Turn off "Transparency effects" in Windows: nothing shows through.

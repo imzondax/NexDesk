@@ -1,6 +1,7 @@
 msgid ""
 msgstr ""
 "Language: nb\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 
 msgid "About NexDesk"
@@ -578,3 +579,159 @@ msgstr "Lukk fanen"
 
 msgid "Shortcuts in terminals"
 msgstr "Hurtigtaster i terminaler"
+
+msgid "Login"
+msgstr "Pålogging"
+
+msgid "Connect directly"
+msgstr "Koble til direkte"
+
+msgid "The group goes through {}."
+msgstr "Gruppen går gjennom {}."
+
+msgid "RD Gateway"
+msgstr "RD Gateway"
+
+msgid "Jump host"
+msgstr "Mellomvert"
+
+msgid "Standard (on)"
+msgstr "Standard (på)"
+
+msgid "Standard (off)"
+msgstr "Standard (av)"
+
+msgid "On"
+msgstr "På"
+
+msgid "Off"
+msgstr "Av"
+
+msgid "Export as .rdp"
+msgstr "Eksporter som .rdp"
+
+msgid "Defaults for {}"
+msgstr "Standardvalg for {}"
+
+msgid "Connections in the group use these unless they have a choice of their own. Open sessions do not change."
+msgstr "Tilkoblinger i gruppen bruker disse hvis de ikke har et eget valg. Åpne økter endres ikke."
+
+msgid "To choose a login here, first add a shared login in Settings."
+msgstr "Legg til en delt pålogging i Innstillinger først hvis du vil velge en her."
+
+msgid "RD Gateway for remote desktops"
+msgstr "RD Gateway for fjernskrivebord"
+
+msgid "Jump host for SSH"
+msgstr "Mellomvert for SSH"
+
+msgid "Import groups and shared logins?"
+msgstr "Vil du importere grupper og delte pålogginger?"
+
+msgid "Nothing to import"
+msgstr "Ingenting å importere"
+
+msgid "The whole file is encrypted. In mRemoteNG, turn off “Encrypt complete connection file” in the properties of the top folder, save, and try again."
+msgstr "Hele filen er kryptert. Slå av «Encrypt complete connection file» i egenskapene til den øverste mappen i mRemoteNG, lagre, og prøv igjen."
+
+msgid "NexDesk could not read the file. It reads .rdp files, CSV files with a “host” column, and confCons.xml from mRemoteNG."
+msgstr "NexDesk kunne ikke lese filen. Det leser .rdp-filer, CSV-filer med en «host»-kolonne, og confCons.xml fra mRemoteNG."
+
+msgid "You already have: {}"
+msgstr "Du har allerede: {}"
+
+msgid "Left out, because NexDesk cannot use them: {}"
+msgstr "Utelatt, fordi NexDesk ikke kan bruke dem: {}"
+
+msgid "Will sign in with a shared password that you have saved: {}. Only go on if you trust the file."
+msgstr "Logger på med et delt passord som du har lagret: {}. Fortsett bare hvis du stoler på filen."
+
+msgid "Will share this computer’s drives with the server: {}. Only go on if you trust the file."
+msgstr "Deler diskene på denne maskinen med serveren: {}. Fortsett bare hvis du stoler på filen."
+
+msgid "Passwords are not imported. NexDesk asks when you connect."
+msgstr "Passord blir ikke importert. NexDesk spør når du kobler til."
+
+msgid "Import"
+msgstr "Importer"
+
+msgid "Export"
+msgstr "Eksporter"
+
+msgid "{} is on the way to the server, and did not accept the login. Your other sessions are not affected."
+msgstr "{} er på veien til serveren, og godtok ikke påloggingen. De andre øktene dine er ikke berørt."
+
+msgid "{} is on the way to the server, and did not answer. Your other sessions are not affected."
+msgstr "{} er på veien til serveren, og svarte ikke. De andre øktene dine er ikke berørt."
+
+msgid "Group defaults"
+msgstr "Standardvalg"
+
+msgid "From .rdp files, CSV, and confCons.xml from mRemoteNG. Passwords are not imported."
+msgstr "Fra .rdp-filer, CSV og confCons.xml fra mRemoteNG. Passord blir ikke importert."
+
+msgid "Connections, groups and shared logins as CSV, for a backup or a colleague. Passwords are not in the file, but server and user names are."
+msgstr "Tilkoblinger, grupper og delte pålogginger som CSV, til en sikkerhetskopi eller en kollega. Passord er ikke i filen, men navn på servere og brukere er det."
+
+msgid "Shared logins"
+msgstr "Delte pålogginger"
+
+msgid "One login for many connections"
+msgstr "Én pålogging for mange tilkoblinger"
+
+msgid "Choose it in a connection or as the default of a group. Change the password here, and it is changed for all of them."
+msgstr "Velg den i en tilkobling eller som standardvalg for en gruppe. Endrer du passordet her, endres det for alle."
+
+msgid "New shared login"
+msgstr "Ny delt pålogging"
+
+msgid "Log terminals to files"
+msgstr "Loggfør terminaler til filer"
+
+msgid "Saves everything that new SSH, serial, Telnet, Rlogin and Raw sessions show, also secrets on the screen. The files stay on this computer until you delete them."
+msgstr "Lagrer alt som nye økter med SSH, seriell, Telnet, Rlogin og Raw viser, også hemmeligheter på skjermen. Filene blir på denne maskinen til du sletter dem."
+
+msgid "Open folder"
+msgstr "Åpne mappe"
+
+msgid "Change"
+msgstr "Endre"
+
+msgid "Change {}"
+msgstr "Endre {}"
+
+msgid "The user name and password that many connections can use"
+msgstr "Brukernavnet og passordet som mange tilkoblinger kan bruke"
+
+msgid "Its own user name and password"
+msgstr "Eget brukernavn og passord"
+
+msgid "As the group (none chosen)"
+msgstr "Som gruppen (ingen valgt)"
+
+msgid "As the group ({})"
+msgstr "Som gruppen ({})"
+
+msgid "Could not make the log file, so NexDesk did not connect: {}"
+msgstr "Kunne ikke lage loggfilen, så NexDesk koblet ikke til: {}"
+
+msgid "Optional, as host or host:port. It gets the same user name and password as the server. Write user@host for another user, whose password comes from the shared login with that name, or NexDesk asks."
+msgstr "Valgfritt, som vert eller vert:port. Får samme brukernavn og passord som serveren. Skriv bruker@vert for en annen bruker. Passordet kommer da fra den delte påloggingen med det navnet, ellers spør NexDesk."
+
+msgid "Write it as host, host:port or user@host."
+msgstr "Skriv det som vert, vert:port eller bruker@vert."
+
+msgid "Import {n} connection?"
+msgid_plural "Import {n} connections?"
+msgstr[0] "Vil du importere {n} tilkobling?"
+msgstr[1] "Vil du importere {n} tilkoblinger?"
+
+msgid "Used by {n} connection"
+msgid_plural "Used by {n} connections"
+msgstr[0] "Brukes av {n} tilkobling"
+msgstr[1] "Brukes av {n} tilkoblinger"
+
+msgid "Used by {n} connection. No saved password"
+msgid_plural "Used by {n} connections. No saved password"
+msgstr[0] "Brukes av {n} tilkobling. Ikke noe lagret passord"
+msgstr[1] "Brukes av {n} tilkoblinger. Ikke noe lagret passord"

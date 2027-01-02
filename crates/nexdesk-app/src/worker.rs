@@ -1,8 +1,9 @@
 // NexDesk, KG Tech
 //! Runs storage and credential work on one thread, so the UI never waits for it.
-use nexdesk_core::{Connection, Storage, StorageError};
+use nexdesk_core::{Connection, Defaults, Imported, Login, Storage, StorageError};
 use nexdesk_credentials::{Credential, CredentialError, CredentialStore, WindowsStore};
 use std::collections::{BTreeSet, HashMap};
+use std::fs::{File, OpenOptions};
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -17,13 +18,20 @@ pub enum Command {
     Used(i64, Option<CredentialError>),
     ForgetPassword(i64),
     ForgetAll,
+    /// A shared login to change, or `None` for a new one.
+    SaveLogin(Option<i64>, Credential),
+    DeleteLogin(i64),
+    SaveDefaults(Defaults),
+    Import(Imported),
     Set(&'static str, String),
 }
 
 /// Everything the window shows from disk, sent after each command.
 pub struct Loaded {
     pub list: Vec<Connection>,
-    /// The connections with a saved login.
+    pub shared: Vec<Login>,
+    pub defaults: Vec<Defaults>,
+    /// The connections and shared logins with a saved password.
     pub logins: BTreeSet<i64>,
     pub settings: HashMap<String, String>,
     /// Set when the command saved this connection.
@@ -48,6 +56,25 @@ pub enum WorkerError {
 /// The servers' keys that the user trusts, in the format of ssh.exe.
 pub fn known_hosts() -> Result<PathBuf, StorageError> {
     Ok(database_path()?.with_file_name("known_hosts"))
+}
+
+pub fn log_folder() -> Result<PathBuf, StorageError> {
+    Ok(database_path()?.with_file_name("logs"))
+}
+
+/// A new file for what the terminal of this connection shows.
+pub fn log_file(name: &str) -> Result<File, StorageError> {
+    let folder = log_folder()?;
+    std::fs::create_dir_all(&folder)?;
+    let name = format!("{} {}.log", crate::when::stamp(now()), file_name(name));
+    let mut options = OpenOptions::new();
+    Ok(options.append(true).create(true).open(folder.join(name))?)
+}
+
+/// Without what Windows does not allow in the name of a file.
+pub fn file_name(name: &str) -> String {
+    let refused = |c: char| c.is_control() || r#"\/:*?"<>|"#.contains(c);
+    name.replace(refused, "_").chars().take(100).collect()
 }
 
 fn database_path() -> Result<PathBuf, StorageError> {
@@ -80,6 +107,12 @@ pub fn remove_data() -> Result<(), WorkerError> {
             _ => {}
         }
     }
+    match std::fs::remove_dir_all(log_folder()?) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+            return Err(StorageError::from(e).into());
+        }
+        _ => {}
+    }
     // Only removes "NexDesk" and "KG Tech" when they are empty.
     for folder in database.ancestors().skip(1).take(2) {
         let _ = std::fs::remove_dir(folder);
@@ -95,7 +128,8 @@ pub fn now() -> i64 {
 
 fn server_and_user(c: &Connection) -> impl PartialEq + '_ {
     let user = (&c.username, &c.domain, &c.key_file);
-    (c.kind, &c.host, c.port, user)
+    let shared = c.login.filter(|id| *id < 0);
+    (c.kind, &c.host, c.port, user, shared)
 }
 
 fn run(
@@ -139,6 +173,17 @@ fn run(
         Command::ForgetAll => {
             logins.delete_all()?;
         }
+        Command::SaveLogin(id, login) => {
+            let id = storage.save_login(id, &login.username)?;
+            problem = logins.save(id, &login).err();
+        }
+        Command::DeleteLogin(id) => {
+            // In the same order as for a connection.
+            logins.delete(id)?;
+            storage.delete_login(id)?;
+        }
+        Command::SaveDefaults(defaults) => storage.save_defaults(defaults)?,
+        Command::Import(file) => storage.import(file)?,
     }
     // Connections stay usable when Windows blocks Credential Manager.
     let logins = logins.saved().unwrap_or_else(|e| {
@@ -147,6 +192,8 @@ fn run(
     });
     Ok(Reply::Loaded(Loaded {
         list: storage.ranked(now)?,
+        shared: storage.logins()?,
+        defaults: storage.defaults()?,
         logins,
         settings: storage.settings()?,
         stored,
@@ -308,6 +355,37 @@ mod tests {
             assert!(matches!(reply, Reply::Loaded(l) if l.stored == Some(stored)));
             assert!(logins.read(stored).unwrap().is_some());
         }
+    }
+
+    #[test]
+    fn a_shared_login_and_its_password_come_and_go_together() {
+        let (storage, logins) = setup();
+        let login = || Credential {
+            username: "admin".into(),
+            password: Default::default(),
+        };
+        let run = |command| match run(command, &storage, &logins, 0).unwrap() {
+            Reply::Loaded(loaded) => loaded,
+            Reply::Failed(e) => panic!("{e}"),
+        };
+        let id = run(Command::SaveLogin(None, login())).shared[0].id;
+        assert!(logins.read(id).unwrap().is_some());
+        // The connection stops using its own password, which then goes.
+        let shared = Connection {
+            login: Some(id),
+            ..connection(Some(1), "srv")
+        };
+        run(Command::Save(shared.into(), None));
+        assert_eq!(*logins.ids.borrow(), BTreeSet::from([id, 2]));
+        let loaded = run(Command::DeleteLogin(id));
+        assert!(loaded.shared.is_empty());
+        assert_eq!(*logins.ids.borrow(), BTreeSet::from([2]));
+    }
+
+    #[test]
+    fn a_log_gets_a_name_that_windows_allows() {
+        assert_eq!(file_name(r"a\..\b:c*\n"), "a_.._b_c__n");
+        assert_eq!(file_name(&"x".repeat(300)).len(), 100);
     }
 
     #[test]

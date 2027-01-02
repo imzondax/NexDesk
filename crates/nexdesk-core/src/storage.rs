@@ -1,11 +1,12 @@
 // NexDesk, KG Tech
-use crate::model::{Connection, InvalidConnection, Kind, Serial, parse_tags};
+use crate::model::{Connection, Defaults, InvalidConnection, Kind, Login, Serial, parse_tags};
+use crate::transfer::Imported;
 use rusqlite::{Connection as Db, params};
 use std::collections::HashMap;
 use std::path::Path;
 use thiserror::Error;
 
-const SCHEMA_VERSION: i64 = 6;
+const SCHEMA_VERSION: i64 = 7;
 const DAY: i64 = 86_400;
 /// A use counts half as much after this many days.
 const HALF_LIFE_DAYS: f64 = 14.0;
@@ -94,6 +95,25 @@ impl Storage {
         if version < 6 {
             tx.execute_batch("ALTER TABLE connection ADD COLUMN serial TEXT NOT NULL DEFAULT '';")?;
         }
+        if version < 7 {
+            // Connections with the old standard choices follow their group from now on.
+            tx.execute_batch(
+                "CREATE TABLE login (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL);
+                CREATE TABLE defaults (
+                    grp TEXT PRIMARY KEY,
+                    login INTEGER,
+                    gateway TEXT NOT NULL,
+                    jump_host TEXT NOT NULL,
+                    share_clipboard INTEGER NOT NULL
+                );
+                ALTER TABLE connection ADD COLUMN clipboard INTEGER;
+                ALTER TABLE connection ADD COLUMN login INTEGER;
+                ALTER TABLE connection ADD COLUMN gateway TEXT;
+                UPDATE connection SET clipboard = 0 WHERE share_clipboard = 0;
+                UPDATE connection SET login = 0 WHERE username <> '' OR key_file <> '';
+                ALTER TABLE connection DROP COLUMN share_clipboard;",
+            )?;
+        }
         tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         tx.commit()?;
         Ok(Self { db })
@@ -119,21 +139,16 @@ impl Storage {
             c.fullscreen,
             c.require_nla,
             c.share_drives,
-            c.share_clipboard,
-            match c.kind {
-                Kind::Rdp => "rdp",
-                Kind::Ssh => "ssh",
-                Kind::Serial => "serial",
-                Kind::Telnet => "telnet",
-                Kind::Rlogin => "rlogin",
-                Kind::Raw => "raw",
-            },
+            c.kind.name(),
             c.key_file,
-            serial_text(c.serial)
+            serial_text(c.serial),
+            c.share_clipboard,
+            c.login,
+            c.gateway
         ];
         let Some(id) = c.id else {
             self.db.execute(
-                "INSERT INTO connection VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18)",
+                "INSERT INTO connection VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20)",
                 values,
             )?;
             return Ok(self.db.last_insert_rowid());
@@ -141,7 +156,8 @@ impl Storage {
         let changed = self.db.execute(
             "UPDATE connection SET name=?2, host=?3, port=?4, username=?5, domain=?6, grp=?7,
              tags=?8, favourite=?9, width=?10, height=?11, fullscreen=?12, require_nla=?13,
-             share_drives=?14, share_clipboard=?15, kind=?16, key_file=?17, serial=?18 WHERE id=?1",
+             share_drives=?14, kind=?15, key_file=?16, serial=?17, clipboard=?18, login=?19,
+             gateway=?20 WHERE id=?1",
             values,
         )?;
         if changed == 0 {
@@ -156,6 +172,113 @@ impl Storage {
         self.db
             .execute("DELETE FROM connection WHERE id=?1", [id])?;
         Ok(())
+    }
+
+    pub fn logins(&self) -> Result<Vec<Login>, StorageError> {
+        let mut query = self
+            .db
+            .prepare("SELECT -id, username FROM login ORDER BY username COLLATE NOCASE, id")?;
+        let logins = query.query_map([], |r| {
+            Ok(Login {
+                id: r.get(0)?,
+                username: r.get(1)?,
+            })
+        })?;
+        Ok(logins.collect::<Result<_, _>>()?)
+    }
+
+    /// Changes a shared login, or adds one unless there already is one with that user name.
+    /// Returns its id.
+    pub fn save_login(&self, id: Option<i64>, username: &str) -> Result<i64, StorageError> {
+        let username = username.trim();
+        if username.is_empty() {
+            return Err(InvalidConnection::Username.into());
+        }
+        if let Some(id) = id {
+            let values = params![-id, username];
+            let query = "UPDATE login SET username=?2 WHERE id=?1";
+            return match self.db.execute(query, values)? {
+                0 => Err(StorageError::Missing),
+                _ => Ok(id),
+            };
+        }
+        let same = |l: &Login| l.username.to_lowercase() == username.to_lowercase();
+        if let Some(login) = self.logins()?.into_iter().find(same) {
+            return Ok(login.id);
+        }
+        self.db
+            .execute("INSERT INTO login (username) VALUES (?1)", [username])?;
+        Ok(-self.db.last_insert_rowid())
+    }
+
+    /// Deletes a shared login. Its connections get a login of their own, and not that of the group.
+    pub fn delete_login(&self, id: i64) -> Result<(), StorageError> {
+        let tx = self.db.unchecked_transaction()?;
+        tx.execute("UPDATE connection SET login=0 WHERE login=?1", [id])?;
+        tx.execute("UPDATE defaults SET login=NULL WHERE login=?1", [id])?;
+        tx.execute("DELETE FROM login WHERE id=?1", [-id])?;
+        Ok(tx.commit()?)
+    }
+
+    pub fn defaults(&self) -> Result<Vec<Defaults>, StorageError> {
+        let mut query = self
+            .db
+            .prepare("SELECT grp, login, gateway, jump_host, share_clipboard FROM defaults")?;
+        let defaults = query.query_map([], |r| {
+            Ok(Defaults {
+                group: r.get(0)?,
+                login: r.get(1)?,
+                gateway: r.get(2)?,
+                jump_host: r.get(3)?,
+                share_clipboard: r.get(4)?,
+            })
+        })?;
+        Ok(defaults.collect::<Result<_, _>>()?)
+    }
+
+    /// Saves what a group uses. Nothing is kept for a group without any choices.
+    pub fn save_defaults(&self, defaults: Defaults) -> Result<(), StorageError> {
+        let d = defaults.validated()?;
+        let empty = Defaults {
+            group: d.group.clone(),
+            ..Default::default()
+        };
+        if d == empty {
+            self.db
+                .execute("DELETE FROM defaults WHERE grp=?1", [d.group])?;
+        } else {
+            self.db.execute(
+                "INSERT OR REPLACE INTO defaults VALUES (?1,?2,?3,?4,?5)",
+                params![d.group, d.login, d.gateway, d.jump_host, d.share_clipboard],
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Adds everything from a file, or nothing at all. Logins and groups that exist stay as they are.
+    pub fn import(&self, file: Imported) -> Result<(), StorageError> {
+        let tx = self.db.unchecked_transaction()?;
+        let mut ids = HashMap::new();
+        for login in file.logins {
+            ids.insert(login.id, self.save_login(None, &login.username)?);
+        }
+        let shared = |login: Option<i64>| login.map(|id| ids.get(&id).copied().unwrap_or(0));
+        let known = self.defaults()?;
+        for d in file.defaults {
+            if !known.iter().any(|k| k.group == d.group) {
+                let login = shared(d.login);
+                self.save_defaults(Defaults { login, ..d })?;
+            }
+        }
+        for c in file.connections {
+            let login = shared(c.login);
+            self.save(Connection {
+                id: None,
+                login,
+                ..c
+            })?;
+        }
+        Ok(tx.commit()?)
     }
 
     /// Records a connect at `now` (Unix seconds).
@@ -194,7 +317,7 @@ impl Storage {
 
         let mut query = self.db.prepare(
             "SELECT id, name, host, port, username, domain, grp, tags, favourite, width, height,
-             fullscreen, require_nla, share_drives, share_clipboard, kind, key_file, serial,
+             fullscreen, require_nla, share_drives, clipboard, kind, key_file, serial, login, gateway,
              (SELECT max(used_at) FROM usage WHERE connection_id = id) FROM connection",
         )?;
         let mut all = query
@@ -214,17 +337,12 @@ impl Storage {
                     require_nla: r.get(12)?,
                     share_drives: r.get(13)?,
                     share_clipboard: r.get(14)?,
-                    kind: match r.get_ref(15)?.as_str()? {
-                        "ssh" => Kind::Ssh,
-                        "serial" => Kind::Serial,
-                        "telnet" => Kind::Telnet,
-                        "rlogin" => Kind::Rlogin,
-                        "raw" => Kind::Raw,
-                        _ => Kind::Rdp,
-                    },
+                    kind: Kind::from_name(r.get_ref(15)?.as_str()?).unwrap_or_default(),
                     key_file: r.get(16)?,
                     serial: parse_serial(r.get_ref(17)?.as_str()?),
-                    last_used: r.get(18)?,
+                    login: r.get(18)?,
+                    gateway: r.get(19)?,
+                    last_used: r.get(20)?,
                 })
             })?
             .collect::<Result<Vec<_>, _>>()?;
@@ -238,13 +356,13 @@ impl Storage {
     }
 }
 
-fn serial_text(s: Serial) -> String {
+pub(crate) fn serial_text(s: Serial) -> String {
     let (data, parity, stop) = (s.data_bits, s.parity, s.stop_bits);
     format!("{} {data} {parity} {stop} {}", s.speed, s.flow)
 }
 
 /// Empty for connections from before NexDesk had serial ports.
-fn parse_serial(text: &str) -> Serial {
+pub(crate) fn parse_serial(text: &str) -> Serial {
     let parse = || {
         let mut parts = text.split(' ');
         let speed = parts.next()?.parse().ok()?;
@@ -300,7 +418,9 @@ mod tests {
             fullscreen: true,
             require_nla: false,
             share_drives: true,
-            share_clipboard: false,
+            share_clipboard: Some(false),
+            login: Some(0),
+            gateway: Some("ola@jump:2222".into()),
             key_file: "~/.ssh/id".into(),
             serial: Serial {
                 speed: 115_200,
@@ -323,6 +443,9 @@ mod tests {
             Kind::Serial,
         ] {
             c.kind = kind;
+            if !kind.has_login() {
+                (c.login, c.gateway) = (None, None);
+            }
             if kind == Kind::Serial {
                 (c.host, c.port) = ("COM3".into(), 0);
             }
@@ -390,19 +513,56 @@ mod tests {
              CREATE TABLE usage (connection_id INTEGER NOT NULL REFERENCES connection(id) ON DELETE CASCADE,
                 used_at INTEGER NOT NULL);
              INSERT INTO connection VALUES (7,'old','srv',3389,'','','','',1,NULL,NULL);
+             INSERT INTO connection VALUES (8,'named','srv',3389,'ola','','','',0,NULL,NULL);
              INSERT INTO usage VALUES (7, 1799999999);
              PRAGMA user_version = 1;",
         )
         .unwrap();
         let s = Storage::prepare(db).unwrap();
-        let old = &s.ranked(NOW).unwrap()[0];
+        let all = s.ranked(NOW).unwrap();
+        let old = &all[0];
         assert_eq!(
             (old.id, old.name.as_str(), old.last_used),
             (Some(7), "old", Some(1_799_999_999))
         );
         assert!(old.kind == Kind::Rdp && old.key_file.is_empty());
         assert_eq!(old.serial, Serial::default());
-        assert!(old.require_nla && !old.fullscreen && !old.share_drives && old.share_clipboard);
+        assert!(old.require_nla && !old.fullscreen && !old.share_drives);
+        assert_eq!((old.share_clipboard, old.login), (None, None));
+        assert_eq!((all[1].login, &all[1].gateway), (Some(0), &None));
+    }
+
+    #[test]
+    fn a_shared_login_keeps_its_id_and_leaves_nothing_behind() {
+        let s = storage();
+        let id = s.save_login(None, r"KG\ola").unwrap();
+        assert!(id < 0);
+        assert_eq!(s.save_login(None, r"kg\OLA").unwrap(), id);
+        assert_eq!(s.save_login(Some(id), "kari").unwrap(), id);
+        assert!(s.save_login(None, " ").is_err());
+        let defaults = Defaults {
+            group: "Prod".into(),
+            login: Some(id),
+            gateway: "gw".into(),
+            ..Default::default()
+        };
+        s.save_defaults(defaults.clone()).unwrap();
+        s.save(Connection {
+            login: Some(id),
+            ..named("a")
+        })
+        .unwrap();
+        assert_eq!(s.defaults().unwrap(), [defaults]);
+        s.delete_login(id).unwrap();
+        assert_eq!(s.ranked(NOW).unwrap()[0].login, Some(0));
+        assert_eq!(s.defaults().unwrap()[0].login, None);
+        assert!(s.save_login(None, "new").unwrap() < id);
+        let empty = Defaults {
+            group: "Prod".into(),
+            ..Default::default()
+        };
+        s.save_defaults(empty).unwrap();
+        assert!(s.defaults().unwrap().is_empty());
     }
 
     #[test]

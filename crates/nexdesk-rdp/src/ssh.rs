@@ -3,7 +3,7 @@
 //! starts nexdesk.exe with the question, and that copy passes it on through a named pipe.
 use crate::mstscax::{Session, Shared, WM_SYNC, lock, post};
 use crate::terminal::{self, Source};
-use crate::{Bounds, Event, Failure, RdpSession};
+use crate::{Bounds, Event, Failure, Gateway, RdpSession};
 use alacritty_terminal::tty;
 use std::collections::hash_map::RandomState;
 use std::fs::{File, OpenOptions};
@@ -37,15 +37,24 @@ pub struct SshTarget {
     pub key_file: String,
     /// The servers' keys that the user trusts.
     pub known_hosts: PathBuf,
+    /// A server to go through. Takes the same kind of login: the key file, or a password.
+    pub jump: Option<Gateway>,
+    /// What the terminal shows also goes here.
+    pub log: Option<File>,
 }
 
 /// What only the user can answer.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Question {
     /// Nobody has trusted this server's key yet. Any answer trusts it.
-    NewServer { kind: String, fingerprint: String },
+    NewServer {
+        host: String,
+        kind: String,
+        fingerprint: String,
+    },
     /// The server has another key than the trusted one. Any answer replaces it.
     ChangedKey {
+        host: String,
         kind: String,
         old: String,
         new: String,
@@ -90,14 +99,26 @@ fn run(
         });
     };
     // Shared, because a changed key ends the first attempt before anyone asks for the password.
-    let password = Arc::new(Password {
-        saved: Mutex::new(std::mem::take(&mut target.password)),
-        ..Default::default()
-    });
-    let failed = |log: &str| {
+    let hop = |host: &str, port, user: &str, password| Hop {
+        user: user.to_owned(),
+        host: host.to_owned(),
+        name: server_name(host, port),
+        password: Arc::new(Password {
+            saved: Mutex::new(password),
+            ..Default::default()
+        }),
+    };
+    let password = std::mem::take(&mut target.password);
+    let mut hops = vec![hop(&target.host, target.port, &target.username, password)];
+    if let Some(jump) = &mut target.jump {
+        let password = std::mem::take(&mut jump.password);
+        hops.push(hop(&jump.host, jump.port, &jump.username, password));
+    }
+    let failed = |log: &str, hop: &Hop| {
         let mut failure = failure(log, !target.key_file.is_empty());
         // ssh.exe asks for a key's password only after the server has accepted the key.
-        failure.wrong_password = failure.bad_login && password.used.load(Relaxed);
+        failure.wrong_password = failure.bad_login && hop.password.used.load(Relaxed);
+        failure.gateway = hop.name != hops[0].name;
         failure
     };
     let mut trusted = None;
@@ -106,11 +127,14 @@ fn run(
         // ssh.exe makes this file when it is signed in. Nobody can read its log until it ends.
         let marker = log.with_extension("in");
         let ended = connect(
-            parent, &target, &password, shared, ask, on_event, &ssh, &log, &marker, &trusted,
+            parent, &target, &hops, shared, ask, on_event, &ssh, &log, &marker, &trusted,
         );
-        let text =
-            std::fs::read(&log).map_or(String::new(), |b| String::from_utf8_lossy(&b).into());
-        let _ = std::fs::remove_file(&log);
+        let read = |log: &Path| {
+            let text = std::fs::read(log);
+            let _ = std::fs::remove_file(log);
+            text.map_or(String::new(), |b| String::from_utf8_lossy(&b).into_owned())
+        };
+        let (text, jump_text) = (read(&log), read(&jump_log(&log)));
         let _ = std::fs::remove_file(&marker);
         let exit = match ended {
             Err(e) => {
@@ -126,21 +150,33 @@ fn run(
         if signed_in(&text) && (0..255).contains(&exit) {
             return None;
         }
-        let Some((kind, new)) = changed_key(&text) else {
-            return Some(failed(&text));
+        // The jump host says more than the connection through it, which only sees a closed door.
+        let (text, hop) = match hops.get(1) {
+            Some(jump) if !signed_in(&jump_text) => (jump_text, jump),
+            Some(_) if let Some(refused) = not_forwarded(&jump_text) => return Some(refused),
+            _ => (text, &hops[0]),
         };
-        let name = server_name(&target);
+        let Some((kind, new)) = changed_key(&text) else {
+            return Some(failed(&text, hop));
+        };
+        let name = hop.name.clone();
         let old = trusted_key(&target.known_hosts, &name, &kind);
         let new_key = new.clone();
-        ask(Question::ChangedKey { kind, old, new })?;
+        let host = name.clone();
+        ask(Question::ChangedKey {
+            host,
+            kind,
+            old,
+            new,
+        })?;
         let removed = keygen()
             .args(["-R", &name, "-f"])
             .arg(&target.known_hosts)
             .status();
         if lock(shared).close || !removed.is_ok_and(|s| s.success()) {
-            return Some(failed(&text));
+            return Some(failed(&text, hop));
         }
-        trusted = Some(new_key);
+        trusted = Some((name, new_key));
     }
 }
 
@@ -148,22 +184,20 @@ fn run(
 fn connect(
     parent: isize,
     target: &SshTarget,
-    password: &Arc<Password>,
+    hops: &[Hop],
     shared: &Shared,
     ask: &Ask,
     on_event: &Rc<dyn Fn(Event)>,
     ssh: &Path,
     log: &Path,
     marker: &Path,
-    trusted: &Option<String>,
+    trusted: &Option<(String, String)>,
 ) -> io::Result<Option<i32>> {
     if let Some(folder) = target.known_hosts.parent() {
         std::fs::create_dir_all(folder)?;
     }
     let helper = Helper {
-        user: target.username.clone(),
-        host: target.host.clone(),
-        password: password.clone(),
+        hops: hops.to_vec(),
         trusted: trusted.clone(),
         ask: ask.clone(),
         shared: shared.clone(),
@@ -181,7 +215,10 @@ fn connect(
         (PIPE, pipe.clone()),
     ];
     let options = tty::Options {
-        shell: Some(tty::Shell::new(text(ssh), arguments(target, log, marker))),
+        shell: Some(tty::Shell::new(
+            text(ssh),
+            arguments(ssh, target, log, marker),
+        )),
         env: env.map(|(k, v)| (k.to_owned(), v)).into(),
         escape_args: true,
         ..Default::default()
@@ -194,23 +231,77 @@ fn connect(
         }
         waiting
     };
-    let result = terminal::run(parent, shared, Source::Program(&options), Box::new(tick));
+    let copy = target.log.as_ref().map(File::try_clone).transpose()?;
+    let result = terminal::run(
+        parent,
+        shared,
+        Source::Program(&options),
+        copy,
+        Box::new(tick),
+    );
     done.store(true, Relaxed);
     let _ = OpenOptions::new().read(true).write(true).open(pipe); // Wakes the helper, so it ends.
     result
 }
 
-fn arguments(target: &SshTarget, log: &Path, marker: &Path) -> Vec<String> {
-    // ssh.exe replaces %-codes in paths, and a backslash means something else inside quotes.
-    let path = |p: &str| p.replace('\\', "/").replace('%', "%%");
+/// ssh.exe replaces %-codes in paths, and a backslash means something else inside quotes.
+fn for_ssh(path: &str) -> String {
+    path.replace('\\', "/").replace('%', "%%")
+}
+
+fn jump_log(log: &Path) -> PathBuf {
+    log.with_extension("jump")
+}
+
+fn arguments(ssh: &Path, target: &SshTarget, log: &Path, marker: &Path) -> Vec<String> {
+    let mut list = options(target, log);
+    let mut option = |text: String| list.extend(["-o".into(), text]);
+    option("PermitLocalCommand=yes".into());
+    let marker = for_ssh(&marker.to_string_lossy());
+    option(format!("LocalCommand=echo >\"{marker}\""));
+    if let Some(jump) = &target.jump {
+        // Not ssh.exe's own -J: that one reads and trusts another list of known servers.
+        let mut command = vec![ssh.to_string_lossy().replace('\\', "/")];
+        command.extend(options(target, &jump_log(log)));
+        command.extend(["-W".into(), format!("[{}]:{}", target.host, target.port)]);
+        command.extend(destination(&jump.host, jump.port, &jump.username));
+        let command: Vec<String> = command.iter().map(|a| quoted(a)).collect();
+        option(format!(
+            "ProxyCommand={}",
+            command.join(" ").replace('%', "%%")
+        ));
+    }
+    list.extend(destination(&target.host, target.port, &target.username));
+    list
+}
+
+fn destination(host: &str, port: u16, username: &str) -> [String; 6] {
+    ["-p", &port.to_string(), "-l", username, "--", host].map(Into::into)
+}
+
+/// One argument in a command line, by the rules that Windows programs read it with.
+fn quoted(text: &str) -> String {
+    let mut out = String::from("\"");
+    let mut backslashes = 0;
+    for c in text.chars() {
+        if c == '"' {
+            out.extend(std::iter::repeat_n('\\', backslashes + 1));
+        }
+        backslashes = if c == '\\' { backslashes + 1 } else { 0 };
+        out.push(c);
+    }
+    out.extend(std::iter::repeat_n('\\', backslashes));
+    out.push('"');
+    out
+}
+
+/// What the connections to the server and to the jump host have in common.
+fn options(target: &SshTarget, log: &Path) -> Vec<String> {
     let mut list: Vec<String> = ["-F", "none", "-E"].map(Into::into).into();
     list.push(log.to_string_lossy().into_owned());
-    let known = path(&target.known_hosts.to_string_lossy());
+    let known = for_ssh(&target.known_hosts.to_string_lossy());
     let mut option = |text: String| list.extend(["-o".into(), text]);
     option(format!("UserKnownHostsFile=\"{known}\""));
-    option("PermitLocalCommand=yes".into());
-    let marker = path(&marker.to_string_lossy());
-    option(format!("LocalCommand=echo >\"{marker}\""));
     // No ConnectTimeout: with it, ssh.exe never tries the second address of a server.
     for text in [
         "LogLevel=VERBOSE",
@@ -224,13 +315,11 @@ fn arguments(target: &SshTarget, log: &Path, marker: &Path) -> Vec<String> {
         option("PubkeyAuthentication=no".into());
         option("PreferredAuthentications=password,keyboard-interactive".into());
     } else {
-        option(format!("IdentityFile=\"{}\"", path(&target.key_file)));
+        option(format!("IdentityFile=\"{}\"", for_ssh(&target.key_file)));
         option("IdentitiesOnly=yes".into());
         // shortcut: no password or code after the key, add it when a server asks for both.
         option("PreferredAuthentications=publickey".into());
     }
-    let port = target.port.to_string();
-    list.extend(["-p", &port, "-l", &target.username, "--", &target.host].map(Into::into));
     list
 }
 
@@ -268,12 +357,12 @@ fn keygen() -> Command {
 }
 
 /// The server as ssh.exe writes it in the list of known servers.
-fn server_name(target: &SshTarget) -> String {
-    let host = target.host.to_lowercase();
-    if target.port == 22 {
+fn server_name(host: &str, port: u16) -> String {
+    let host = host.to_lowercase();
+    if port == 22 {
         host
     } else {
-        format!("[{host}]:{}", target.port)
+        format!("[{host}]:{port}")
     }
 }
 
@@ -313,6 +402,16 @@ fn changed_key(log: &str) -> Option<(String, String)> {
     ))
 }
 
+/// Why the jump host, which let the user in, did not open the way to the server.
+fn not_forwarded(jump_log: &str) -> Option<Failure> {
+    let (_, reason) = jump_log.split_once("open failed: ")?;
+    Some(Failure {
+        unreachable: reason.starts_with("connect failed"),
+        text: reason.lines().next().unwrap_or_default().trim().to_owned(),
+        ..Default::default()
+    })
+}
+
 fn failure(log: &str, with_key: bool) -> Failure {
     let usual = [
         "Authenticated ",
@@ -341,6 +440,7 @@ fn failure(log: &str, with_key: bool) -> Failure {
     let bad_login = key.is_none() && !no_password && last.contains("Permission denied");
     let silent = ["timed out", "refused", "unreachable", "No route to host"];
     Failure {
+        gateway: false,
         bad_login,
         wrong_password: false,
         no_password,
@@ -393,13 +493,22 @@ enum Answer {
     Cancel,
 }
 
-/// Answers the questions of one connection.
-struct Helper {
+/// The server, or the jump host on the way to it.
+#[derive(Clone)]
+struct Hop {
     user: String,
     host: String,
+    /// As ssh.exe writes it in the list of known servers.
+    name: String,
     password: Arc<Password>,
-    /// The fingerprint that the user just accepted instead of the old one.
-    trusted: Option<String>,
+}
+
+/// Answers the questions of one connection.
+struct Helper {
+    /// The server comes first.
+    hops: Vec<Hop>,
+    /// The server and the fingerprint that the user just accepted instead of the old one.
+    trusted: Option<(String, String)>,
     ask: Ask,
     shared: Shared,
     done: Arc<AtomicBool>,
@@ -422,10 +531,7 @@ impl Helper {
                 let mut reply = Zeroizing::new(Vec::new());
                 match self.answer(&question) {
                     Answer::Yes => reply.extend(b"+yes"),
-                    Answer::Text(text) => {
-                        self.password.used.store(true, Relaxed);
-                        reply = utf8(&text);
-                    }
+                    Answer::Text(text) => reply = utf8(&text),
                     Answer::Refuse => {}
                     Answer::Cancel => {
                         let mut wanted = lock(&self.shared);
@@ -451,45 +557,76 @@ impl Helper {
             Some(text) => Answer::Text(text),
             None => Answer::Cancel,
         };
-        if question.starts_with("The authenticity of host ") {
+        if let Some(rest) = question.strip_prefix("The authenticity of host '") {
             let Some(fingerprint) = fingerprint(question) else {
                 return Answer::Refuse;
             };
-            if self.trusted.as_ref() == Some(&fingerprint) {
+            // "srv (10.0.0.1)' can't be established."
+            let host = rest
+                .split([' ', '\''])
+                .next()
+                .unwrap_or_default()
+                .to_owned();
+            let asked = (host, fingerprint);
+            if self.trusted.as_ref() == Some(&asked) {
                 return Answer::Yes;
             }
+            let (host, fingerprint) = asked;
             let kind = question.split(" key fingerprint is").next();
             let kind = kind.and_then(|t| t.split_whitespace().last());
             let kind = kind.unwrap_or_default().to_owned();
-            let answer = (self.ask)(Question::NewServer { kind, fingerprint });
+            let answer = (self.ask)(Question::NewServer {
+                host,
+                kind,
+                fingerprint,
+            });
             return answer.map_or(Answer::Cancel, |_| Answer::Yes);
         }
         if question.starts_with("Enter passphrase for key ") {
-            return from_user((self.ask)(Question::Passphrase));
+            let answer = from_user((self.ask)(Question::Passphrase));
+            if matches!(answer, Answer::Text(_)) {
+                // The same key opens both.
+                let used = self.hops.iter().map(|hop| &hop.password.used);
+                used.for_each(|used| used.store(true, Relaxed));
+            }
+            return answer;
         }
         // ssh.exe writes the host in small letters, and shortens both the same way.
-        let (user, host) = (&self.user, self.host.to_ascii_lowercase());
-        let password = question == format!("{user:.30}@{host:.128}'s password: ");
-        let Some(text) = (password.then_some("Password"))
-            .or_else(|| question.strip_prefix(&format!("({user}@{host}) ")))
-        else {
+        let asked_by = self.hops.iter().find_map(|hop| {
+            let (user, host) = (&hop.user, hop.host.to_ascii_lowercase());
+            let password = question == format!("{user:.30}@{host:.128}'s password: ");
+            let text = (password.then_some("Password"))
+                .or_else(|| question.strip_prefix(&format!("({user}@{host}) ")))?;
+            Some((hop, text))
+        });
+        let Some((hop, text)) = asked_by else {
             return Answer::Refuse;
         };
         let asks_password = ["passw", "passord"]
             .iter()
             .any(|w| text.to_lowercase().contains(w));
         if asks_password {
-            let mut saved = self
+            let mut saved = hop
                 .password
                 .saved
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner);
             let password = std::mem::take(&mut *saved);
             if !password.is_empty() {
+                hop.password.used.store(true, Relaxed);
                 return Answer::Text(password);
             }
         }
-        from_user((self.ask)(Question::Text(text.trim().to_owned())))
+        let text = match self.hops.len() {
+            1 => text.trim().to_owned(),
+            // Tells the user which of the two asks.
+            _ => format!("{}: {}", hop.name, text.trim()),
+        };
+        let answer = from_user((self.ask)(Question::Text(text)));
+        if matches!(answer, Answer::Text(_)) {
+            hop.password.used.store(true, Relaxed);
+        }
+        answer
     }
 }
 
@@ -546,13 +683,17 @@ mod tests {
     fn helper() -> (Helper, Arc<Mutex<Vec<Question>>>) {
         let asked: Arc<Mutex<Vec<Question>>> = Arc::default();
         let list = asked.clone();
-        let helper = Helper {
-            user: "ola".into(),
-            host: "Srv".into(),
+        let hop = |user: &str, host: &str, password| Hop {
+            user: user.into(),
+            host: host.into(),
+            name: server_name(host, 22),
             password: Arc::new(Password {
-                saved: Mutex::new(wide("secret")),
+                saved: Mutex::new(wide(password)),
                 ..Default::default()
             }),
+        };
+        let helper = Helper {
+            hops: vec![hop("ola", "Srv", "secret"), hop("kari", "jump", "other")],
             trusted: None,
             ask: Arc::new(move |q| {
                 list.lock().unwrap().push(q);
@@ -586,7 +727,17 @@ mod tests {
             Answer::Text(wide("typed"))
         );
         let text = |t: &str| Question::Text(t.into());
-        assert_eq!(*asked.lock().unwrap(), [text("Code:"), text("Password")]);
+        assert_eq!(
+            *asked.lock().unwrap(),
+            [text("srv: Code:"), text("srv: Password")]
+        );
+        // The jump host has its own password, and never gets that of the server.
+        assert_eq!(h.answer("ola@jump's password: "), Answer::Refuse);
+        assert_eq!(h.answer("kari@srv's password: "), Answer::Refuse);
+        assert_eq!(
+            h.answer("kari@jump's password: "),
+            Answer::Text(wide("other"))
+        );
 
         let (mut h, _) = helper();
         assert_eq!(
@@ -603,15 +754,18 @@ mod tests {
         let (mut h, asked) = helper();
         assert_eq!(h.answer(question), Answer::Yes);
         let expected = Question::NewServer {
+            host: "srv".into(),
             kind: "ED25519".into(),
             fingerprint: "SHA256:abc+/9".into(),
         };
         assert_eq!(*asked.lock().unwrap(), [expected]);
         h.ask = Arc::new(|_| None);
         assert_eq!(h.answer(question), Answer::Cancel);
-        h.trusted = Some("SHA256:other".into());
+        h.trusted = Some(("srv".into(), "SHA256:other".into()));
         assert_eq!(h.answer(question), Answer::Cancel);
-        h.trusted = Some("SHA256:abc+/9".into());
+        h.trusted = Some(("jump".into(), "SHA256:abc+/9".into()));
+        assert_eq!(h.answer(question), Answer::Cancel);
+        h.trusted = Some(("srv".into(), "SHA256:abc+/9".into()));
         assert_eq!(h.answer(question), Answer::Yes);
     }
 
@@ -658,6 +812,43 @@ mod tests {
             Some(("ED25519".into(), "SHA256:new".into()))
         );
         assert_eq!(changed_key("ola@srv: Permission denied"), None);
+        let f = not_forwarded(
+            "channel 0: open failed: connect failed: Connection refused\r\nstdio forwarding failed\r\n",
+        );
+        assert!(f.is_some_and(|f| f.unreachable && f.text == "connect failed: Connection refused"));
+    }
+
+    #[test]
+    fn the_way_through_a_jump_host_survives_odd_names() {
+        assert_eq!(quoted(r#"a\b "c\" d\"#), r#""a\b \"c\\\" d\\""#);
+        let target = SshTarget {
+            host: "srv".into(),
+            port: 22,
+            username: r"KG\ola".into(),
+            password: Zeroizing::default(),
+            key_file: String::new(),
+            known_hosts: r"C:\100% æ\known".into(),
+            jump: Some(Gateway {
+                host: "jump".into(),
+                port: 2222,
+                username: "kari".into(),
+                password: Zeroizing::default(),
+            }),
+            log: None,
+        };
+        let list = arguments(
+            Path::new(r"C:\ssh.exe"),
+            &target,
+            Path::new("l.log"),
+            Path::new("m"),
+        );
+        let proxy = list.iter().find_map(|a| a.strip_prefix("ProxyCommand="));
+        let proxy = proxy.unwrap();
+        assert!(proxy.starts_with(r#""C:/ssh.exe" "-F" "none" "-E" "l.jump" "#));
+        assert!(proxy.contains(r#""UserKnownHostsFile=\"C:/100%%%% æ/known\"""#));
+        assert!(proxy.ends_with(r#""-W" "[srv]:22" "-p" "2222" "-l" "kari" "--" "jump""#));
+        // Only the connection to the server itself tells that the user is signed in.
+        assert!(!proxy.contains("LocalCommand"));
     }
 
     #[test]

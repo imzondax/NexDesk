@@ -7,9 +7,11 @@ export enum Kind { rdp, ssh, serial, telnet, rlogin, raw }
 // Why a serial port could not be opened.
 export enum PortProblem { none, missing, in-use, silent, settings }
 export enum View { home, session, settings }
-export enum Popup { none, editor, forget, about, licences, update, new-server, changed-key }
+export enum Popup { none, editor, forget, about, licences, update, new-server, changed-key, group, import }
 export enum Update { unknown, checking, newest, available, downloading, failed }
-export enum Problem { none, host, username, key-file, port }
+export enum Problem { none, host, username, key-file, port, gateway, jump-host }
+// Why a file could not be imported.
+export enum Unreadable { none, encrypted, other }
 
 export struct Item {
     id: int,
@@ -26,6 +28,32 @@ export struct Item {
 
 export struct Group { name: string, count: int }
 
+// A user name and password that many connections can use.
+export struct SharedLogin { id: int, name: string, password-saved: bool, used: int }
+
+// What the connections in a group use when they do not say anything else.
+export struct GroupForm {
+    name: string,
+    // 0 is none, and then the shared logins.
+    login: int,
+    login-name: string,
+    gateway: string,
+    jump-host: string,
+    share-clipboard: bool,
+}
+
+// What is in the files that the user chose, before anything is saved.
+export struct Import {
+    unreadable: Unreadable,
+    count: int,
+    known: int,
+    skipped: int,
+    with-password: int,
+    with-drives: int,
+    // Shared logins or groups.
+    others: bool,
+}
+
 export struct Session {
     id: int,
     name: string,
@@ -37,6 +65,8 @@ export struct Session {
     no-ssh: bool,
     status: Status,
     verified: bool,
+    // The gateway or jump host that failed, if it was not the server.
+    gateway: string,
     bad-login: bool,
     // The server does not accept passwords.
     no-password: bool,
@@ -72,7 +102,13 @@ export struct Form {
     fixed-size: string,
     require-nla: bool,
     share-drives: bool,
-    share-clipboard: bool,
+    // 0 follows the group, 1 is on and 2 is off.
+    clipboard: int,
+    // 0 is its own, 1 follows the group, and then the shared logins.
+    login: int,
+    gateway: string,
+    // Does not go through the gateway of the group.
+    direct: bool,
     remember: bool,
 }
 
@@ -111,6 +147,30 @@ export global App {
     in property <bool> password-saved;
     in property <Problem> problem;
 
+    in-out property <GroupForm> group-form;
+    // None, and then the shared logins.
+    in property <[string]> group-logins;
+    callback edit-group();
+    callback save-group();
+    // What the group with this name uses, and the logins to choose from in it.
+    pure callback group-of(string) -> GroupForm;
+    pure callback login-choices(string) -> [string];
+
+    in property <[SharedLogin]> logins;
+    // 0 makes a new one.
+    callback change-login(int);
+    callback delete-login(int);
+
+    in property <Import> import;
+    callback choose-import();
+    callback import-now();
+    callback export-all();
+    callback export-one();
+
+    // Saves what terminals show.
+    in property <bool> log;
+    callback open-logs();
+
     in property <string> theme: "system";
     in property <string> language: "en";
     in property <bool> require-nla: true;
@@ -145,6 +205,7 @@ export global App {
     callback popup-closed();
 
     // What a server's key looks like, while the user decides whether to trust it.
+    in property <string> key-host;
     in property <string> key-kind;
     in property <string> old-key;
     in property <string> new-key;
@@ -164,9 +225,17 @@ export global App {
         return kind == Kind.rdp ? "3389" : kind == Kind.ssh ? "22" : kind == Kind.telnet ? "23" : kind == Kind.rlogin ? "513" : kind == Kind.raw ? "9100" : "";
     }
 
+    pure public function gateway-text() -> string { return @tr("Optional, as host or host:port. It gets the same user name and password as the server. Write user@host for another user, whose password comes from the shared login with that name, or NexDesk asks."); }
+    pure public function gateway-problem-text() -> string { return @tr("Write it as host, host:port or user@host."); }
+
     // Text that the Rust code needs in the chosen language.
     pure public function sign-in-text(host: string) -> string { return @tr("Sign in to {}", host); }
     pure public function key-text(file: string) -> string { return @tr("Password for the key {}", file); }
+    pure public function shared-login-text() -> string { return @tr("The user name and password that many connections can use"); }
+    pure public function no-login-text() -> string { return @tr("None"); }
+    pure public function own-login-text() -> string { return @tr("Its own user name and password"); }
+    pure public function group-login-text(name: string) -> string { return name == "" ? @tr("As the group (none chosen)") : @tr("As the group ({})", name); }
+    pure public function no-log-text(error: string) -> string { return @tr("Could not make the log file, so NexDesk did not connect: {}", error); }
     pure public function ended-text() -> string { return @tr("The other side closed the connection."); }
     pure public function today(time: string) -> string { return @tr("Today {}", time); }
     pure public function yesterday() -> string { return @tr("Yesterday"); }

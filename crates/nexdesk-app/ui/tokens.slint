@@ -12,7 +12,7 @@ export global Tokens {
     out property <color> bg: dark ? #1a2226 : #e6eef1;
     out property <color> surface: glass ? (dark ? rgba(226, 244, 250, 0.07) : rgba(255, 255, 255, 0.62)) : (dark ? #222b30 : #ffffff);
     out property <color> raised: glass ? (dark ? rgba(226, 244, 250, 0.11) : rgba(255, 255, 255, 0.78)) : (dark ? #2c373c : #ffffff);
-    out property <color> panel: glass ? (dark ? rgba(18, 28, 33, 0.52) : rgba(255, 255, 255, 0.46)) : (dark ? #1a2226 : #f4f8f9);
+    out property <color> panel: glass ? (dark ? rgba(10, 11, 15, 0.72) : rgba(255, 255, 255, 0.46)) : (dark ? #1a2226 : #f4f8f9);
     // Always solid: the software renderer cannot blur what is behind a window.
     out property <color> window: dark ? #222b30 : #fbfdfd;
     out property <color> sunken: dark ? rgba(4, 10, 13, 0.34) : rgba(24, 62, 74, 0.08);
@@ -33,6 +33,8 @@ export global Tokens {
     out property <color> shadow: dark ? rgba(0, 0, 0, 0.45) : rgba(10, 34, 44, 0.25);
 
     out property <color> backdrop: glass ? (dark ? #141b1f : #e2ebee) : (dark ? #12181b : #e2ebee);
+    // How much of the picture covers the windows behind. The test in backdrop.rs uses the same number.
+    out property <float> cover: 0.90;
     // Drawn in backdrop.rs.
     pure callback glow(dark: bool) -> image;
 

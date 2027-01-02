@@ -2,15 +2,20 @@
 //! The native side of the main window: its handle, and the messages Slint does not expose.
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::cell::{Cell, RefCell};
+use std::ffi::OsString;
+use std::os::windows::ffi::OsStringExt;
+use std::path::PathBuf;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::*;
+use windows::Win32::Graphics::Gdi::{CreateRectRgn, DeleteObject};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
 use windows::Win32::System::Threading::{
     CreateMutexW, GetCurrentProcess, SetProcessWorkingSetSize,
 };
 use windows::Win32::UI::Controls::Dialogs::{
-    GetOpenFileNameW, OFN_FILEMUSTEXIST, OFN_HIDEREADONLY, OFN_NOCHANGEDIR, OPENFILENAMEW,
+    GetOpenFileNameW, GetSaveFileNameW, OFN_ALLOWMULTISELECT, OFN_EXPLORER, OFN_FILEMUSTEXIST,
+    OFN_HIDEREADONLY, OFN_NOCHANGEDIR, OFN_OVERWRITEPROMPT, OPEN_FILENAME_FLAGS, OPENFILENAMEW,
 };
 use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetActiveWindow, GetFocus, SetFocus};
@@ -45,7 +50,6 @@ pub fn attach(window: &slint::Window) -> bool {
         return false;
     };
     HOST.with(|h| h.window.set(handle.0 as isize));
-    make_solid(handle);
     round_corners(handle);
     set_icon(handle);
     // SAFETY: the window belongs to this thread and `messages` is a static function.
@@ -92,14 +96,28 @@ pub fn release_startup_memory() {
     let _ = unsafe { SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX) };
 }
 
-/// Slint makes every window see-through, and then the window behind shows around a session.
-fn make_solid(window: HWND) {
-    let off = DWM_BLURBEHIND {
-        dwFlags: DWM_BB_ENABLE,
-        ..Default::default()
-    };
-    // SAFETY: passes a valid structure. Failure only leaves the window as it was.
-    let _ = unsafe { DwmEnableBlurBehindWindow(window, &off) };
+/// Whether the windows behind show where the main window is not fully painted.
+pub fn see_through(on: bool) {
+    // SAFETY: passes a valid structure, and the region is deleted after use. Failure only leaves
+    // the window as it was.
+    unsafe {
+        // An empty region: nothing is blurred.
+        let region = CreateRectRgn(0, 0, -1, -1);
+        // With a region, turning it off leaves remote desktops see-through.
+        let flags = if on {
+            DWM_BB_ENABLE | DWM_BB_BLURREGION
+        } else {
+            DWM_BB_ENABLE
+        };
+        let blur = DWM_BLURBEHIND {
+            dwFlags: flags,
+            fEnable: on.into(),
+            hRgnBlur: region,
+            ..Default::default()
+        };
+        let _ = DwmEnableBlurBehindWindow(hwnd(), &blur);
+        let _ = DeleteObject(region.into());
+    }
 }
 
 fn round_corners(window: HWND) {
@@ -182,24 +200,75 @@ pub fn already_running() -> bool {
 
 /// Lets the user choose a private key. Blocks until the dialog closes.
 pub fn pick_key_file(owner: isize) -> Option<String> {
-    let mut path = [0; 1024];
-    let folder = std::env::home_dir()
-        .map(|h| h.join(".ssh"))
-        .unwrap_or_default();
+    let folder = std::env::home_dir().map(|h| h.join(".ssh"));
+    let file = open_files(owner, folder.unwrap_or_default(), "*.*", false).pop()?;
+    Some(file.to_string_lossy().into_owned())
+}
+
+/// Lets the user choose files such as "*.rdp;*.csv". Blocks until the dialog closes.
+pub fn open_files(owner: isize, folder: PathBuf, filter: &str, many: bool) -> Vec<PathBuf> {
+    let many = if many {
+        OFN_ALLOWMULTISELECT
+    } else {
+        Default::default()
+    };
+    let flags = OFN_FILEMUSTEXIST | OFN_HIDEREADONLY | OFN_EXPLORER | many;
+    file_dialog(owner, folder, filter, "", flags, GetOpenFileNameW)
+}
+
+/// Lets the user choose where to save a file. Blocks until the dialog closes.
+pub fn save_file(owner: isize, name: &str) -> Option<PathBuf> {
+    let filter = format!("*.{}", name.rsplit('.').next()?);
+    let folder = PathBuf::new();
+    file_dialog(
+        owner,
+        folder,
+        &filter,
+        name,
+        OFN_OVERWRITEPROMPT,
+        GetSaveFileNameW,
+    )
+    .pop()
+}
+
+fn file_dialog(
+    owner: isize,
+    folder: PathBuf,
+    filter: &str,
+    name: &str,
+    flags: OPEN_FILENAME_FLAGS,
+    show: unsafe fn(*mut OPENFILENAMEW) -> BOOL,
+) -> Vec<PathBuf> {
+    let mut path: Vec<u16> = name.encode_utf16().collect();
+    // Room for many files.
+    path.resize(0x8000, 0);
     let folder = HSTRING::from(folder.as_path());
+    let extension = HSTRING::from(filter.trim_start_matches("*."));
+    // What the user sees, and what Windows looks for.
+    let filter = HSTRING::from(format!("{filter}\0{filter}\0"));
     let mut dialog = OPENFILENAMEW {
         lStructSize: size_of::<OPENFILENAMEW>() as u32,
         hwndOwner: HWND(owner as *mut _),
+        lpstrFilter: PCWSTR(filter.as_ptr()),
         lpstrFile: PWSTR(path.as_mut_ptr()),
         nMaxFile: path.len() as u32,
         lpstrInitialDir: PCWSTR(folder.as_ptr()),
-        Flags: OFN_FILEMUSTEXIST | OFN_HIDEREADONLY | OFN_NOCHANGEDIR,
+        lpstrDefExt: PCWSTR(extension.as_ptr()),
+        Flags: flags | OFN_NOCHANGEDIR,
         ..Default::default()
     };
     // SAFETY: every pointer is to a local that outlives the call, and the size is the buffer's own.
-    let chosen = unsafe { GetOpenFileNameW(&mut dialog) }.as_bool();
-    let length = path.iter().position(|c| *c == 0)?;
-    chosen.then(|| String::from_utf16_lossy(&path[..length]))
+    if !unsafe { show(&mut dialog) }.as_bool() {
+        return Vec::new();
+    }
+    let parts = path.split(|c| *c == 0).take_while(|part| !part.is_empty());
+    let mut parts: Vec<PathBuf> = parts.map(|p| OsString::from_wide(p).into()).collect();
+    // Several files come as their folder and then their names.
+    if parts.len() > 1 {
+        let folder = parts.remove(0);
+        parts.iter_mut().for_each(|name| *name = folder.join(&name));
+    }
+    parts
 }
 
 pub fn activate() {

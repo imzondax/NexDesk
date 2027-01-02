@@ -3,7 +3,11 @@
 mod model;
 mod search;
 mod storage;
+mod transfer;
 
-pub use model::{Connection, InvalidConnection, Kind, Serial, parse_tags};
+pub use model::{
+    Connection, Defaults, Gateway, InvalidConnection, Kind, Login, Serial, parse_tags,
+};
 pub use search::fuzzy;
 pub use storage::{Storage, StorageError};
+pub use transfer::{ImportError, Imported, export_csv, export_rdp, parse_file};

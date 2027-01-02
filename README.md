@@ -51,6 +51,12 @@ come with Windows, and adds tabs, saved connections and fast switching.
   the network. NexDesk lists the serial ports of your computer.
 - **Quick switch.** Press Ctrl+Shift+Space and type a few letters of a name or host.
 - **Organised connections.** Favourites, groups, tags, search, and the ones you use most at the top.
+- **Import and export.** Bring in `.rdp` files, CSV, and `confCons.xml` from mRemoteNG with its folders. Export everything except
+  passwords as CSV, or one connection as `.rdp`.
+- **RD Gateway and SSH jump hosts.** Reach servers that are only open from the inside.
+- **Shared logins.** Save `CORP\admin` once, use it for many servers, and change the password in one place.
+- **Group defaults.** Choose a login, a gateway, a jump host and the clipboard for a group, and its servers follow.
+- **Logs, if you want.** Save what terminals show to text files. Off until you turn it on in Settings.
 - **Remembered logins, if you want.** Passwords go in Windows Credential Manager, never in NexDesk's own files.
 - **See what is online.** A circle on favourites and the most used servers is green when remote desktop answers and
   red when it does not. NexDesk checks every 30 seconds.
@@ -110,6 +116,14 @@ Windows' OpenSSH client, version 8.4 or newer. Run `ssh -V` to see which one you
   later, NexDesk stops and shows both keys. Your SSH password is only sent after that check.
 - Telnet, Rlogin and Raw are not encrypted. Others on the network can read everything you type, also passwords. NexDesk says so
   when you add such a connection and while it is open.
+- With an SSH jump host, NexDesk checks the fingerprint of both servers, each before its password is sent. An RD Gateway or a
+  jump host gets the same login as the server, unless you write another user name for it.
+- Passwords are never imported or exported. An exported file still lists your servers and user names. Before an import, NexDesk
+  tells you if connections in the file would use a password you have saved or share your drives.
+- If a server says that a shared login is wrong, NexDesk forgets its password everywhere, because trying it again could lock
+  the account.
+- Logs of terminals are off by default. They are plain text in `%LOCALAPPDATA%\KG Tech\NexDesk\logs`, can hold secrets that
+  were on the screen, and stay until you delete them.
 - For SSH key files, NexDesk only saves where the file is, never what is in it.
 - The clipboard is shared unless you turn it off for a connection. Every connected remote desktop can then read what you copy,
   also passwords.

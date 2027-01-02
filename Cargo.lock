@@ -2614,6 +2614,7 @@ dependencies = [
 name = "nexdesk-core"
 version = "0.1.8"
 dependencies = [
+ "roxmltree",
  "rusqlite",
  "thiserror 2.0.27",
 ]
@@ -2632,6 +2633,7 @@ name = "nexdesk-rdp"
 version = "0.1.8"
 dependencies = [
  "alacritty_terminal",
+ "polling",
  "windows 0.101.0",
  "windows-core 0.101.0",
  "zeroize",
