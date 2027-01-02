@@ -325,21 +325,34 @@ pub fn activate() {
     let _ = unsafe { SetForegroundWindow(hwnd()) };
 }
 
-/// Whether Windows has (transparency effects, animation effects) turned on.
-pub fn effects() -> (bool, bool) {
-    let (mut glass, mut size) = (1u32, 4u32);
-    let mut motion = BOOL(1);
-    // SAFETY: the buffers match the sizes and types asked for. A failure keeps the defaults.
+/// One of Windows' choices under Personalisation, Colours. They are on until the user turns them off.
+fn personalised(name: PCWSTR) -> bool {
+    let (mut on, mut size) = (1u32, 4u32);
+    // SAFETY: the buffer matches the size and type asked for. A failure keeps the default.
     unsafe {
         let _ = RegGetValueW(
             HKEY_CURRENT_USER,
             w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"),
-            w!("EnableTransparency"),
+            name,
             RRF_RT_REG_DWORD,
             None,
-            Some((&raw mut glass).cast()),
+            Some((&raw mut on).cast()),
             Some(&mut size),
         );
+    }
+    on != 0
+}
+
+/// Whether Windows shows apps in dark colours.
+pub fn dark() -> bool {
+    !personalised(w!("AppsUseLightTheme"))
+}
+
+/// Whether Windows has (transparency effects, animation effects) turned on.
+pub fn effects() -> (bool, bool) {
+    let mut motion = BOOL(1);
+    // SAFETY: the buffer matches the type asked for. A failure keeps the default.
+    unsafe {
         let _ = SystemParametersInfoW(
             SPI_GETCLIENTAREAANIMATION,
             0,
@@ -347,7 +360,7 @@ pub fn effects() -> (bool, bool) {
             SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
         );
     }
-    (glass != 0, motion.as_bool())
+    (personalised(w!("EnableTransparency")), motion.as_bool())
 }
 
 pub fn handle() -> isize {

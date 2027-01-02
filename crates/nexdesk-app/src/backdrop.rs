@@ -127,7 +127,8 @@ mod tests {
             let mut worst = [(f32::MAX, 0); 3];
             for i in 0..10_000 {
                 let (x, y) = ((i % 100) as f32 / 100.0, (i / 100) as f32 / 100.0);
-                let bare = over(behind, paint(is_dark, x, y), 0.90);
+                let cover = if is_dark { 0.80 } else { 0.90 };
+                let bare = over(behind, paint(is_dark, x, y), cover);
                 let on_panel = over(bare, panel.0, panel.1);
                 let on_surface = over(on_panel, surface.0, surface.1);
                 for (t, text) in texts.into_iter().enumerate() {

@@ -899,7 +899,9 @@ fn apply_look(window: &MainWindow) {
     let scheme = match theme.as_str() {
         "light" => ColorScheme::Light,
         "dark" => ColorScheme::Dark,
-        _ => ColorScheme::Unknown,
+        // Not `Unknown`: Slint stops following Windows once a scheme is set, and shows light colours.
+        _ if host::dark() => ColorScheme::Dark,
+        _ => ColorScheme::Light,
     };
     app.set_theme(theme.into());
 
