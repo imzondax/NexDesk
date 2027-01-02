@@ -80,6 +80,7 @@ Start with a server that nobody needs, and one where someone can press the power
 
 ## Scan network
 
-52. [ ] Choose "Scan network" in the sidebar and press Scan. Your router, this computer and your servers are listed, and the servers have the right services.
+52. [ ] Choose "Scan network" in the sidebar and press Scan. Your router, this computer and your servers are listed with their MAC addresses, and the servers have the right services. Click "IP address" and "Name" to sort, and again to reverse.
 53. [ ] Choose SSH on a server. The editor has its address, name and MAC address. Save, and scan again: the line says what it is saved as.
-54. [ ] Start a scan and press Stop, and start one and close the dialog. NexDesk does not hang, and nothing more is added.
+54. [ ] Press the star on a server that is not saved. It is saved, and is under Favourites with the right type. Press it again: it is still saved, but not a favourite.
+55. [ ] Start a scan and press Stop, and start one and close the dialog. NexDesk does not hang, and nothing more is added.

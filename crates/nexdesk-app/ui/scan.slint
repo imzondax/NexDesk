@@ -1,20 +1,56 @@
 // NexDesk, KG Tech
 import { Tokens, Icons } from "tokens.slint";
-import { Button, Dialog, DialogFooter, Divider, Field, Heading, Label, Look, Note, Page } from "controls.slint";
+import { Button, Dialog, DialogFooter, Divider, Field, Heading, Icon, Label, Look, Note, Page, Press } from "controls.slint";
 import { App, Device, Popup } from "app.slint";
+
+// The heading of a column, which sorts by it.
+component Sort inherits Press {
+    in property <string> text;
+    in property <bool> current;
+    label: @tr("Sort by {}", text);
+    height: 28px;
+    border-radius: 6px;
+    background: self.hover ? Tokens.hover : transparent;
+    HorizontalLayout {
+        alignment: start;
+        spacing: 4px;
+        Label { text: root.text; font-size: 13px; font-weight: root.current ? 600 : 400; color: root.current ? Tokens.text : Tokens.text-2; }
+        if root.current: VerticalLayout { alignment: center; Icon { d: App.scan-reversed ? Icons.up : Icons.down; size: 14px; ink: Tokens.text; } }
+    }
+}
 
 component Line inherits HorizontalLayout {
     in property <Device> device;
+    // Whether the MAC address has a column of its own.
+    in property <bool> wide;
+    callback star();
     padding-top: 8px;
     padding-bottom: 8px;
     spacing: 12px;
+    VerticalLayout {
+        alignment: center;
+        Button {
+            // Only what NexDesk can connect to.
+            property <bool> possible: root.device.kinds.length > 0 || root.device.saved != "";
+            visible: self.possible;
+            label: root.device.favourite ? @tr("Remove {} from favourites", root.device.ip) : @tr("Add {} to favourites", root.device.ip);
+            look: Look.ghost;
+            icon: Icons.star;
+            icon-filled: root.device.favourite;
+            ink: root.device.favourite ? Tokens.accent : Tokens.line-strong;
+            width: 28px;
+            height: 28px;
+            clicked => { if (self.possible) { root.star(); } }
+        }
+    }
     Label { text: root.device.ip; width: 120px; font-family: Tokens.mono; font-size: 12.5px; }
+    if root.wide: Label { text: root.device.mac; width: 140px; font-family: Tokens.mono; font-size: 12.5px; color: Tokens.text-2; }
     VerticalLayout {
         horizontal-stretch: 1;
         alignment: center;
         spacing: 2px;
         Label { text: root.device.name != "" ? root.device.name : @tr("No name"); font-weight: 600; color: root.device.name != "" ? Tokens.text : Tokens.text-2; min-width: 0px; }
-        if root.device.mac != "": Label { text: root.device.mac; font-family: Tokens.mono; font-size: 12px; color: Tokens.text-2; min-width: 0px; }
+        if !root.wide && root.device.mac != "": Label { text: root.device.mac; font-family: Tokens.mono; font-size: 12px; color: Tokens.text-2; min-width: 0px; }
         if root.device.saved != "": Label { text: @tr("Saved as {}", root.device.saved); font-size: 12px; color: Tokens.good; min-width: 0px; }
     }
     for kind in root.device.kinds: VerticalLayout {
@@ -29,7 +65,8 @@ component Line inherits HorizontalLayout {
 }
 
 export component Scan inherits Dialog {
-    dialog-width: 720px;
+    property <bool> wide: self.width >= 880px;
+    dialog-width: 880px;
     dismissed => { App.popup = Popup.none; }
     init => { go.focus(); }
     HorizontalLayout {
@@ -78,9 +115,17 @@ export component Scan inherits Dialog {
                     : App.scan-total > 0 ? @tr("No devices found.")
                     : @tr("Finds the devices in your network, and those that answer to remote desktop, SSH or Telnet. Only scan networks that you are allowed to.");
             }
+            if App.devices.length > 0: HorizontalLayout {
+                // Past the star.
+                padding-left: 40px;
+                spacing: 12px;
+                Sort { text: @tr("IP address"); width: 120px; current: !App.scan-by-name; clicked => { App.sort-devices(false); } }
+                if root.wide: Note { text: @tr("MAC address"); width: 140px; vertical-alignment: center; }
+                Sort { text: @tr("Name"); horizontal-stretch: 1; current: App.scan-by-name; clicked => { App.sort-devices(true); } }
+            }
             for device[i] in App.devices: VerticalLayout {
-                if i > 0: Divider { }
-                Line { device: device; }
+                Divider { }
+                Line { device: device; wide: root.wide; star => { App.star-device(i); } }
             }
         }
     }

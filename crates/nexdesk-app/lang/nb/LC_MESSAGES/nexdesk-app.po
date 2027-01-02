@@ -979,3 +979,12 @@ msgid "{n} device found. Choose a service to add it as a connection."
 msgid_plural "{n} devices found. Choose a service to add it as a connection."
 msgstr[0] "Fant {n} enhet. Velg en tjeneste for å legge den til som tilkobling."
 msgstr[1] "Fant {n} enheter. Velg en tjeneste for å legge den til som tilkobling."
+
+msgid "Sort by {}"
+msgstr "Sorter etter {}"
+
+msgid "IP address"
+msgstr "IP-adresse"
+
+msgid "MAC address"
+msgstr "MAC-adresse"

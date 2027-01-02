@@ -847,6 +847,7 @@ fn handle(window: &MainWindow, reply: Reply) {
         Reply::Loaded(loaded) => loaded,
         Reply::Failed(error) => {
             app.set_storage_error(slint::format!("{error}"));
+            scan::refresh(window);
             return;
         }
     };
@@ -865,6 +866,7 @@ fn handle(window: &MainWindow, reply: Reply) {
     check_servers(window);
     show_list(window);
     show_logins(window);
+    scan::refresh(window);
     sessions::refresh_tabs(window);
     if saving && let Some(id) = stored {
         // It may be another server now.
@@ -1018,6 +1020,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     app.on_start_scan(|| with_window(scan::start));
     app.on_stop_scan(|| with_window(scan::stop));
     app.on_add_device(|device, kind| with_window(|w| scan::add(w, &device, kind)));
+    app.on_sort_devices(|by_name| with_window(|w| scan::sort(w, by_name)));
+    app.on_star_device(|index| with_window(|w| scan::star(w, index)));
     app.on_begin_plan(|| with_window(maintain::begin));
     app.on_cancel_plan(|| with_window(|w| w.global::<App>().set_plan(ui::Plan::default())));
     app.on_star(|id| {

@@ -34,7 +34,7 @@ export struct Upkeep {
 export struct FileEntry { name: string, folder: bool }
 
 // What a scan of the network found. The kinds are those that answer, and `saved` is the connection to it.
-export struct Device { ip: string, name: string, mac: string, saved: string, kinds: [Kind] }
+export struct Device { ip: string, name: string, mac: string, saved: string, favourite: bool, kinds: [Kind] }
 
 // A line in the maintenance dialog.
 export struct Server { id: int, name: string, kind: Kind, chosen: bool, upkeep: Upkeep }
@@ -261,6 +261,12 @@ export global App {
     callback start-scan();
     callback stop-scan();
     callback add-device(Device, Kind);
+    // The place in the list.
+    callback star-device(int);
+    // The order of the devices: by address unless by name.
+    in property <bool> scan-by-name;
+    in property <bool> scan-reversed;
+    callback sort-devices(bool);
 
     callback open(int);
     callback star(int);
