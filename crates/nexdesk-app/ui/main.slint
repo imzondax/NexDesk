@@ -121,8 +121,6 @@ export component MainWindow inherits Window {
         height: 100%;
         if root.chrome: WindowMoveArea {
             height: 56px;
-            // So that the text can be read whatever is behind the window.
-            if Tokens.glass: Rectangle { background: Tokens.panel; }
             TouchArea { double-clicked => { App.maximise(); } }
             HorizontalLayout {
                 padding-left: 12px;

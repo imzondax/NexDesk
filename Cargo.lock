@@ -2596,7 +2596,7 @@ dependencies = [
 
 [[package]]
 name = "nexdesk-app"
-version = "0.1.14"
+version = "0.1.15"
 dependencies = [
  "nexdesk-core",
  "nexdesk-credentials",
@@ -2612,7 +2612,7 @@ dependencies = [
 
 [[package]]
 name = "nexdesk-core"
-version = "0.1.14"
+version = "0.1.15"
 dependencies = [
  "roxmltree",
  "rusqlite",
@@ -2621,7 +2621,7 @@ dependencies = [
 
 [[package]]
 name = "nexdesk-credentials"
-version = "0.1.14"
+version = "0.1.15"
 dependencies = [
  "thiserror 2.0.27",
  "windows 0.101.0",
@@ -2630,7 +2630,7 @@ dependencies = [
 
 [[package]]
 name = "nexdesk-rdp"
-version = "0.1.14"
+version = "0.1.15"
 dependencies = [
  "alacritty_terminal",
  "polling",
