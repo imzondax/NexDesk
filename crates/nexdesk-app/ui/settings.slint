@@ -65,6 +65,7 @@ component ShortcutList inherits Rectangle {
 }
 
 export component Settings inherits Page {
+    property <bool> all-shortcuts;
     VerticalLayout {
         width: root.visible-width;
         padding: 32px;
@@ -186,8 +187,16 @@ export component Settings inherits Page {
                             { title: @tr("Full screen on or off"), keys: "Ctrl+Alt+Break" },
                         ];
                     }
+                    HorizontalLayout {
+                        alignment: start;
+                        Button {
+                            text: root.all-shortcuts ? @tr("Show fewer shortcuts") : @tr("Show all shortcuts");
+                            icon: root.all-shortcuts ? Icons.up : Icons.down;
+                            clicked => { root.all-shortcuts = !root.all-shortcuts; }
+                        }
+                    }
                 }
-                VerticalLayout {
+                if root.all-shortcuts: VerticalLayout {
                     spacing: 12px;
                     Heading { text: @tr("Shortcuts in terminals"); }
                     ShortcutList {

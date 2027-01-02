@@ -577,6 +577,12 @@ msgstr "Åpne en tilkobling til"
 msgid "Close the tab"
 msgstr "Lukk fanen"
 
+msgid "Show all shortcuts"
+msgstr "Vis alle hurtigtaster"
+
+msgid "Show fewer shortcuts"
+msgstr "Vis færre hurtigtaster"
+
 msgid "Shortcuts in terminals"
 msgstr "Hurtigtaster i terminaler"
 
