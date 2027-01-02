@@ -49,6 +49,73 @@ impl Kind {
     }
 }
 
+/// Who signs in to a remote desktop, and what the server gets to see of the login.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum SignIn {
+    /// NexDesk sends the saved or typed password.
+    #[default]
+    Password,
+    /// Windows does it: with the user's own login when a policy allows it, a smart card or a PIN.
+    Windows,
+    /// The server gets no password, and uses its own account towards others.
+    RestrictedAdmin,
+    /// Remote Credential Guard: the server gets no password, and asks this computer for tickets.
+    CredentialGuard,
+}
+
+const SIGN_INS: [(SignIn, &str); 4] = [
+    (SignIn::Password, "password"),
+    (SignIn::Windows, "windows"),
+    (SignIn::RestrictedAdmin, "restricted-admin"),
+    (SignIn::CredentialGuard, "credential-guard"),
+];
+
+impl SignIn {
+    /// The name in the database and in files.
+    pub fn name(self) -> &'static str {
+        let found = SIGN_INS.iter().find(|s| s.0 == self);
+        found.map_or("password", |s| s.1)
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        let found = SIGN_INS.iter().find(|s| s.1.eq_ignore_ascii_case(name));
+        found.map(|s| s.0)
+    }
+
+    /// Whether NexDesk needs a password. Otherwise Windows gets what it needs by itself.
+    pub fn with_password(self) -> bool {
+        matches!(self, Self::Password | Self::RestrictedAdmin)
+    }
+}
+
+/// How careful the user wants to be with a server.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Environment {
+    #[default]
+    None,
+    Test,
+    Production,
+}
+
+const ENVIRONMENTS: [(Environment, &str); 3] = [
+    (Environment::None, "none"),
+    (Environment::Test, "test"),
+    (Environment::Production, "production"),
+];
+
+impl Environment {
+    /// The name in the database and in files.
+    pub fn name(self) -> &'static str {
+        let found = ENVIRONMENTS.iter().find(|e| e.0 == self);
+        found.map_or("none", |e| e.1)
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        let found = ENVIRONMENTS.iter().find(|e| e.1.eq_ignore_ascii_case(name));
+        found.map(|e| e.0)
+    }
+}
+
 /// How a serial port is set up, with the numbers that Windows uses.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Serial {
@@ -111,6 +178,18 @@ pub struct Connection {
     pub serial: Serial,
     /// The address of the network card that Wake on LAN wakes, as AA:BB:CC:DD:EE:FF. Empty until known.
     pub mac: String,
+    /// Remote desktop: the administrative session, which opens also when the server is full.
+    pub admin: bool,
+    /// `None` follows the group.
+    pub sign_in: Option<SignIn>,
+    pub share_printers: bool,
+    pub share_smart_cards: bool,
+    /// Play the server's sound on this computer.
+    pub sound: bool,
+    /// `None` follows the group.
+    pub environment: Option<Environment>,
+    /// May have many lines.
+    pub notes: String,
     /// Unix seconds. Filled in by storage from the usage history and ignored when saving.
     pub last_used: Option<i64>,
 }
@@ -138,6 +217,13 @@ impl Default for Connection {
             key_file: String::new(),
             serial: Serial::default(),
             mac: String::new(),
+            admin: false,
+            sign_in: None,
+            share_printers: false,
+            share_smart_cards: false,
+            sound: true,
+            environment: None,
+            notes: String::new(),
             last_used: None,
         }
     }
@@ -163,6 +249,11 @@ pub struct Defaults {
     /// For SSH.
     pub jump_host: String,
     pub share_clipboard: bool,
+    /// For remote desktops.
+    pub sign_in: SignIn,
+    pub environment: Environment,
+    /// May have many lines.
+    pub notes: String,
 }
 
 impl Default for Defaults {
@@ -173,6 +264,9 @@ impl Default for Defaults {
             gateway: String::new(),
             jump_host: String::new(),
             share_clipboard: true,
+            sign_in: SignIn::default(),
+            environment: Environment::default(),
+            notes: String::new(),
         }
     }
 }
@@ -182,6 +276,7 @@ impl Defaults {
         for field in [&mut self.group, &mut self.gateway, &mut self.jump_host] {
             *field = clean(field);
         }
+        self.notes = clean_lines(&self.notes);
         let valid = |text: &str| text.is_empty() || Gateway::parse(text).is_some();
         if !valid(&self.gateway) || !valid(&self.jump_host) {
             return Err(InvalidConnection::Gateway);
@@ -197,11 +292,15 @@ pub struct Gateway {
     pub username: String,
     pub host: String,
     pub port: Option<u16>,
+    /// For a remote desktop: an SSH jump host and not an RD Gateway.
+    pub ssh: bool,
 }
 
 impl Gateway {
-    /// Reads `[user@]host[:port]`. Strict, because ssh.exe gets these inside a command.
+    /// Reads `[ssh://][user@]host[:port]`. Strict, because ssh.exe gets these inside a command.
     pub fn parse(text: &str) -> Option<Self> {
+        let jump_host = text.strip_prefix("ssh://");
+        let (ssh, text) = (jump_host.is_some(), jump_host.unwrap_or(text));
         let (username, address) = text.rsplit_once('@').unwrap_or(("", text));
         let (host, port) = match address.strip_prefix('[') {
             Some(rest) => {
@@ -232,6 +331,7 @@ impl Gateway {
             username: username.to_owned(),
             host: host.to_owned(),
             port: port.flatten(),
+            ssh,
         })
     }
 }
@@ -259,6 +359,12 @@ fn clean(text: &str) -> String {
     text.replace(char::is_control, " ").trim().to_owned()
 }
 
+/// The same for a text that may have many lines.
+fn clean_lines(text: &str) -> String {
+    let lines: Vec<String> = text.lines().map(clean).collect();
+    lines.join("\n").trim().to_owned()
+}
+
 impl Connection {
     /// Trims the text fields, names an unnamed connection after its host and checks the rest.
     pub fn validated(mut self) -> Result<Self, InvalidConnection> {
@@ -271,6 +377,10 @@ impl Connection {
             &mut self.key_file,
         ] {
             *field = clean(field);
+        }
+        self.notes = clean_lines(&self.notes);
+        if self.kind != Kind::Rdp {
+            self.sign_in = None;
         }
         if !self.kind.has_login() {
             (self.login, self.gateway) = (None, None);
@@ -351,6 +461,11 @@ impl Connection {
         };
         c.gateway.get_or_insert_with(|| gateway.to_owned());
         c.share_clipboard.get_or_insert(group.share_clipboard);
+        c.environment.get_or_insert(group.environment);
+        c.sign_in.get_or_insert(match c.kind {
+            Kind::Rdp => group.sign_in,
+            _ => SignIn::Password,
+        });
         c
     }
 
@@ -483,11 +598,13 @@ mod tests {
     fn a_gateway_is_an_address_with_a_user_and_a_port_if_needed() {
         let parsed = |text: &str| {
             let g = Gateway::parse(text)?;
+            assert_eq!(g.ssh, text.starts_with("ssh:"));
             Some(format!("{}|{}|{:?}", g.username, g.host, g.port))
         };
         for (text, expected) in [
             ("gw.corp", "|gw.corp|None"),
             ("gw:8443", "|gw|Some(8443)"),
+            ("ssh://ola@jump:2222", "ola|jump|Some(2222)"),
             (r"KG\ola@gw:22", r"KG\ola|gw|Some(22)"),
             ("ola@kg.no@gw", "ola@kg.no|gw|None"),
             ("fe80::1", "|fe80::1|None"),
@@ -506,6 +623,9 @@ mod tests {
             "-a@gw",
             "a b",
             "a|b",
+            "ssh://",
+            "ssh://-x",
+            "http://gw",
             "a\"b@gw",
             "%h",
             "[fe80::1",
@@ -527,6 +647,9 @@ mod tests {
             gateway: "gw".into(),
             jump_host: "jump".into(),
             share_clipboard: false,
+            sign_in: SignIn::CredentialGuard,
+            environment: Environment::Production,
+            notes: String::new(),
         }];
         let in_group = |c: Connection| {
             let c = Connection {
@@ -546,6 +669,17 @@ mod tests {
             (c.gateway.as_deref(), c.share_clipboard),
             (Some("gw"), Some(false))
         );
+        assert_eq!(c.sign_in, Some(SignIn::CredentialGuard));
+        assert_eq!(c.environment, Some(Environment::Production));
+        let c = in_group(Connection {
+            sign_in: Some(SignIn::Password),
+            environment: Some(Environment::None),
+            notes: " a\u{7}\r\n b \n\n".into(),
+            ..Default::default()
+        });
+        assert_eq!(c.sign_in, Some(SignIn::Password));
+        assert_eq!(c.environment, Some(Environment::None));
+        assert_eq!(c.notes, "a\nb");
         let c = in_group(Connection {
             kind: Kind::Ssh,
             login: Some(-2),
@@ -560,6 +694,7 @@ mod tests {
             (c.gateway.as_deref(), c.share_clipboard),
             (Some("jump"), Some(true))
         );
+        assert_eq!(c.sign_in, Some(SignIn::Password));
         // A user name of its own, and a login that is gone, mean the connection's own password.
         for (username, login) in [("ola", None), ("", Some(0)), ("", Some(-9))] {
             let c = in_group(Connection {

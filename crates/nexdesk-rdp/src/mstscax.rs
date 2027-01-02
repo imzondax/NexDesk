@@ -1,6 +1,7 @@
 // NexDesk, ZNDX Software
 //! Microsoft's RDP ActiveX control: one control per STA thread, in a child window of the app.
-use crate::{Bounds, Event, Failure, Gateway, RdpEngine, RdpSession, Target};
+use crate::ssh::{Ask, SshTarget, Tunnel};
+use crate::{Bounds, Event, Failure, Gateway, RdpEngine, RdpSession, SignIn, Target};
 use std::cell::RefCell;
 use std::ffi::c_void;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -101,6 +102,40 @@ impl RdpSession for Session {
     fn disconnect(&self) {
         self.update(WM_SYNC, |w| w.close = true);
     }
+}
+
+/// The same as `MstscaxEngine::open`, through an SSH jump host. `local` is an address of this
+/// computer that only this connection uses: Windows remembers an accepted certificate by address.
+pub fn open_through_ssh(
+    parent: isize,
+    bounds: Bounds,
+    target: Target,
+    jump: SshTarget,
+    local: String,
+    ask: Ask,
+    on_event: Box<dyn Fn(Event) + Send>,
+) -> Box<dyn RdpSession> {
+    let (session, shared) = Session::new(bounds);
+    std::thread::spawn(move || {
+        let server = (target.host.as_str(), target.port);
+        let (tunnel, port) = match Tunnel::open(jump, &local, server, &shared, &ask) {
+            Ok(open) => open,
+            Err(failure) => return on_event(Event::Closed(failure)),
+        };
+        let target = Target {
+            host: local,
+            port,
+            ..target
+        };
+        let (on_event, outcome) = run(parent, target, &shared, on_event);
+        let refused = tunnel.close();
+        // The control only sees a closed door, and the jump host knows why.
+        on_event(Event::Closed(outcome.map(|failure| match refused {
+            Some(refused) if !failure.ended => refused,
+            _ => failure,
+        })));
+    });
+    Box::new(session)
 }
 
 impl RdpEngine for MstscaxEngine {
@@ -287,7 +322,9 @@ fn create(parent: isize, target: &Target, shared: &Shared) -> Result<(HWND, HWND
         }
         let extra = NonScriptable::new(&control)?;
         extra.set_ui_parent(HWND(parent as *mut c_void))?;
-        extra.never_prompt()?;
+        if matches!(target.sign_in, SignIn::Password | SignIn::RestrictedAdmin) {
+            extra.never_prompt()?;
+        }
         put(&control, "DesktopWidth", width)?;
         put(&control, "DesktopHeight", height)?;
         // The control's own default is 16.
@@ -320,12 +357,17 @@ fn connect(control: &IDispatch, target: Target) -> Result<()> {
     // With negotiation on, the control accepts a server that only offers TLS.
     put(&settings, "NegotiateSecurityLayer", !target.require_nla)?;
     put(&settings, "SmartSizing", true)?;
-    put(&settings, "RedirectDrives", target.share_drives)?;
-    put(&settings, "RedirectClipboard", target.share_clipboard)?;
+    redirect(&settings, &target)?;
+    put(&settings, "ConnectToAdministerServer", target.admin)?;
+    without_password(control, target.sign_in)?;
+    // In milliseconds. Without it, a session that lost the network looks alive until it is used.
+    put(&settings, "KeepAliveInterval", 60_000)?;
     // NexDesk makes its own window full screen and has its own bar there.
     put(&settings, "ContainerHandledFullScreen", 1)?;
     put(&settings, "DisplayConnectionBar", false)?;
-    put_password(&settings, "ClearTextPassword", target.password)?;
+    if !target.password.is_empty() {
+        put_password(&settings, "ClearTextPassword", target.password)?;
+    }
     if let Some(gateway) = target.gateway {
         set_gateway(control, gateway)?;
     }
@@ -333,6 +375,46 @@ fn connect(control: &IDispatch, target: Target) -> Result<()> {
     static CONNECT: Mutex<()> = Mutex::new(());
     let _one_at_a_time = CONNECT.lock().unwrap_or_else(PoisonError::into_inner);
     call(control, "Connect", &mut [])
+}
+
+/// Says no to everything that the user has not chosen, because the control shares some by itself.
+fn redirect(settings: &IDispatch, target: &Target) -> Result<()> {
+    for (name, on) in [
+        ("RedirectDrives", target.share_drives),
+        ("RedirectClipboard", target.share_clipboard),
+        ("RedirectPrinters", target.share_printers),
+        ("RedirectSmartCards", target.share_smart_cards),
+        ("RedirectPorts", false),
+        ("RedirectDevices", false),
+        ("RedirectPOSDevices", false),
+        ("AudioCaptureRedirectionMode", false),
+    ] {
+        put(settings, name, on)?;
+    }
+    // 0 plays on this computer, and 2 nowhere.
+    put(
+        settings,
+        "AudioRedirectionMode",
+        if target.sound { 0u32 } else { 2 },
+    )
+}
+
+#[interface("302d8188-0052-4807-806a-362b628f9ac5")]
+unsafe trait IMsRdpExtendedSettings: IUnknown {
+    fn put_property(&self, name: *const u16, value: *const VARIANT) -> HRESULT;
+}
+
+/// Turns on the way to sign in where the server never gets the password.
+fn without_password(control: &IDispatch, sign_in: SignIn) -> Result<()> {
+    let name = match sign_in {
+        SignIn::Password | SignIn::Windows => return Ok(()),
+        SignIn::RestrictedAdmin => "RestrictedLogon",
+        SignIn::CredentialGuard => "RedirectedAuthentication",
+    };
+    let settings: IMsRdpExtendedSettings = control.cast()?;
+    let (name, on) = (BSTR::from(name), VARIANT::from(true));
+    // SAFETY: both live until the call returns, and the control copies what it keeps.
+    unsafe { settings.put_property(name.as_ptr(), &on) }.ok()
 }
 
 fn set_gateway(control: &IDispatch, gateway: Gateway) -> Result<()> {
@@ -345,11 +427,19 @@ fn set_gateway(control: &IDispatch, gateway: Gateway) -> Result<()> {
     // 1 = always through the gateway, and with these settings instead of those of Windows.
     put(&settings, "GatewayUsageMethod", 1)?;
     put(&settings, "GatewayProfileUsageMethod", 1)?;
-    // 0 = with a password.
-    put(&settings, "GatewayCredsSource", 0)?;
+    // 0 = with a password. 4 = Windows asks for what the gateway wants.
+    let by_windows = gateway.password.is_empty();
+    put(
+        &settings,
+        "GatewayCredsSource",
+        if by_windows { 4 } else { 0 },
+    )?;
     let (domain, user) = (gateway.username.split_once('\\')).unwrap_or(("", &gateway.username));
     put(&settings, "GatewayDomain", domain)?;
     put(&settings, "GatewayUsername", user)?;
+    if by_windows {
+        return Ok(());
+    }
     put_password(&settings, "GatewayPassword", gateway.password)
 }
 
@@ -746,15 +836,23 @@ fn disconnect(window: HWND) {
     }
 }
 
+/// Whether the user ended the session, here or on the server, and so needs no explanation.
+fn by_user(reason: i32, extended: i32) -> bool {
+    // Extended 2 and 12: signed out. 11: chose to disconnect. The others tell that someone else did
+    // it, such as an administrator (1), a time limit (3, 4) or a new session of the same user (5).
+    matches!(reason, 1 | 2) && matches!(extended, 0 | 2 | 11 | 12)
+}
+
 fn disconnected(window: HWND, reason: i32) {
-    let Some((control, closing)) = with_host(|h| (h.control.clone(), h.closing)) else {
+    let Some((control, closing, signed_in)) =
+        with_host(|h| (h.control.clone(), h.closing, h.logged_in))
+    else {
         return;
     };
-    // 1 and 2: ended by the user on this side or the other.
-    if !closing && !matches!(reason, 1 | 2) {
-        let extended = get(&control, "ExtendedDisconnectReason")
-            .and_then(|v| i32::try_from(&v))
-            .unwrap_or(0);
+    let extended = get(&control, "ExtendedDisconnectReason")
+        .and_then(|v| i32::try_from(&v))
+        .unwrap_or(0);
+    if !closing && !by_user(reason, extended) {
         let mut args = [reason as u32, extended as u32].map(VARIANT::from);
         let text = invoke(&control, "GetErrorDescription", DISPATCH_METHOD, &mut args)
             .and_then(|v| BSTR::try_from(&v))
@@ -769,6 +867,9 @@ fn disconnected(window: HWND, reason: i32) {
             bad_login,
             wrong_password: bad_login,
             unreachable: matches!(reason, 264 | 516),
+            ended: signed_in && !bad_login,
+            // An extended reason means that someone decided it. 3: the server ended it.
+            dropped: signed_in && !bad_login && extended == 0 && reason > 3,
             text: format!("{} ({reason}/{extended})", text.trim())
                 .trim()
                 .to_owned(),
@@ -850,6 +951,89 @@ extern "system" fn wndproc(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn settings() -> (IDispatch, IDispatch) {
+        // SAFETY: plain COM on this thread, which the process ends without cleaning up.
+        let control: IDispatch = unsafe {
+            OleInitialize(None).unwrap();
+            let class = CLSIDFromProgID(w!("MsTscAx.MsTscAx.10")).unwrap();
+            CoCreateInstance(&class, None, CLSCTX_INPROC_SERVER).unwrap()
+        };
+        let settings = get_object(&control, "AdvancedSettings9").unwrap();
+        (control, settings)
+    }
+
+    #[test]
+    fn the_control_shares_only_what_the_user_chose() {
+        let (_control, settings) = settings();
+        let names = [
+            "RedirectDrives",
+            "RedirectClipboard",
+            "RedirectPrinters",
+            "RedirectSmartCards",
+            "RedirectPorts",
+            "RedirectDevices",
+            "RedirectPOSDevices",
+            "AudioCaptureRedirectionMode",
+        ];
+        let now = || names.map(|n| bool::try_from(&get(&settings, n).unwrap()).unwrap());
+        println!(
+            "Microsoft's own defaults: {:?}",
+            names.iter().zip(now()).collect::<Vec<_>>()
+        );
+        let sound = || u32::try_from(&get(&settings, "AudioRedirectionMode").unwrap()).unwrap();
+        println!("sound: {}", sound());
+        let mut target = Target {
+            host: String::new(),
+            port: 3389,
+            username: String::new(),
+            password: Zeroizing::default(),
+            gateway: None,
+            resolution: None,
+            require_nla: true,
+            share_drives: false,
+            share_clipboard: false,
+            share_printers: false,
+            share_smart_cards: false,
+            sound: false,
+            admin: false,
+            sign_in: SignIn::Password,
+        };
+        redirect(&settings, &target).unwrap();
+        assert_eq!((now(), sound()), ([false; 8], 2));
+        target.share_printers = true;
+        target.sound = true;
+        redirect(&settings, &target).unwrap();
+        assert_eq!(
+            (now(), sound()),
+            ([false, false, true, false, false, false, false, false], 0)
+        );
+    }
+
+    #[test]
+    fn the_control_can_sign_in_without_giving_the_password_away() {
+        let (control, settings) = settings();
+        put(&settings, "ConnectToAdministerServer", true).unwrap();
+        put(&settings, "KeepAliveInterval", 60_000).unwrap();
+        for way in [SignIn::RestrictedAdmin, SignIn::CredentialGuard] {
+            without_password(&control, way).unwrap();
+        }
+        // A name that the control does not know fails, so the names above are right.
+        let extended: IMsRdpExtendedSettings = control.cast().unwrap();
+        let (name, on) = (BSTR::from("NoSuchSetting"), VARIANT::from(true));
+        // SAFETY: both live until the call returns.
+        assert!(unsafe { extended.put_property(name.as_ptr(), &on) }.is_err());
+    }
+
+    #[test]
+    fn only_what_the_user_did_ends_without_a_word() {
+        for (reason, extended) in [(1, 0), (2, 0), (2, 11), (2, 12)] {
+            assert!(by_user(reason, extended));
+        }
+        for (reason, extended) in [(2, 5), (1, 1), (2, 3), (3, 0), (264, 0)] {
+            assert!(!by_user(reason, extended));
+        }
+    }
 
     #[test]
     fn a_certificate_that_windows_could_not_verify_is_noticed() {

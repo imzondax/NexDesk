@@ -1,6 +1,6 @@
 // NexDesk, ZNDX Software
 import { Tokens, Icons } from "tokens.slint";
-import { Button, Divider, Dot, Heading, Icon, Input, Label, Look, Note, Page, Press, Reach, Status } from "controls.slint";
+import { Button, Divider, Dot, Heading, Icon, Input, Label, Look, Mark, Note, Page, Press, Reach, Status } from "controls.slint";
 import { App, Item, Kind } from "app.slint";
 
 component Card inherits Press {
@@ -19,6 +19,7 @@ component Card inherits Press {
             spacing: 10px;
             VerticalLayout { alignment: center; Dot { status: root.item.status; reach: root.item.reach; } }
             Label { text: root.item.name; font-size: 15px; font-weight: 600; horizontal-stretch: 1; min-width: 0px; }
+            VerticalLayout { alignment: center; Mark { environment: root.item.environment; } }
             if root.item.favourite: VerticalLayout {
                 alignment: center;
                 Icon { d: Icons.star; filled: true; ink: Tokens.accent; }
@@ -104,6 +105,7 @@ component Row inherits Rectangle {
                         spacing: 10px;
                         alignment: start;
                         Label { text: root.item.name; font-weight: 600; min-width: 0px; }
+                        VerticalLayout { alignment: center; Mark { environment: root.item.environment; } }
                         if root.item.status != Status.none || root.item.reach != Reach.unknown: VerticalLayout { alignment: center; Dot { status: root.item.status; reach: root.item.reach; } }
                     }
                     if App.care-short(root.item.upkeep) != "": Label { text: App.care-short(root.item.upkeep); font-size: 12px; color: App.care-color(root.item.upkeep); min-width: 0px; }
@@ -205,7 +207,7 @@ export component Home inherits Page {
                     : App.filter == "recent" ? @tr("Recent") : App.filter-name;
                 font-size: 28px;
                 horizontal-stretch: 1;
-                min-width: 0px;
+                min-width: min(self.preferred-width, root.table * 0.22);
                 overflow: elide;
                 vertical-alignment: center;
             }
@@ -217,6 +219,13 @@ export component Home inherits Page {
                 max-width: 300px;
                 text <=> App.query;
                 edited => { App.filter-changed(); }
+            }
+            // Not for everything at once, which would be a mistake more often than a wish.
+            if App.rows.length > 1 && (App.filter == "g:" + App.filter-name || App.filter == App.filter-name): Button {
+                text: root.all-columns ? @tr("Connect all ({})", App.rows.length) : "";
+                label: @tr("Connect all ({})", App.rows.length);
+                icon: Icons.desktop;
+                clicked => { App.open-all(); }
             }
             if App.filter == "g:" + App.filter-name: Button {
                 text: root.show-user ? @tr("Group defaults") : "";
@@ -233,6 +242,7 @@ export component Home inherits Page {
             Button { text: @tr("New connection"); icon: Icons.plus; look: Look.primary; clicked => { App.new-connection(); } }
         }
         if App.storage-error != "": Note { text: @tr("Could not read or save: {}", App.storage-error); color: Tokens.bad; }
+        if App.group-notes != "": Note { text: App.group-notes; }
         if root.show-top: VerticalLayout {
             spacing: 12px;
             Heading { text: @tr("Most used"); }

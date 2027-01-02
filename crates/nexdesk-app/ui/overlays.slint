@@ -1,7 +1,7 @@
 // NexDesk, ZNDX Software
 import { Palette } from "std-widgets.slint";
 import { Tokens, Icons } from "tokens.slint";
-import { Button, Divider, Dot, Input, Icon, Keys, Label, Look, Note, Press, Status } from "controls.slint";
+import { Environment, Mark, Button, Divider, Dot, Input, Icon, Keys, Label, Look, Note, Press, Status } from "controls.slint";
 
 // Windows of their own, because a native session window covers everything that Slint draws below it.
 
@@ -158,6 +158,7 @@ export component FullBar inherits Window {
     default-font-size: 14px;
     in property <string> name;
     in property <Status> status;
+    in property <Environment> environment;
     out property <length> wanted-width: content.preferred-width;
     callback resized();
     callback previous();
@@ -174,6 +175,7 @@ export component FullBar inherits Window {
         VerticalLayout { alignment: center; Dot { status: root.status; } }
         Rectangle { width: 2px; }
         Label { text: root.name; font-weight: 600; max-width: 320px; }
+        VerticalLayout { alignment: center; Mark { environment: root.environment; } }
         Rectangle { width: 6px; }
         Button { label: @tr("Previous session"); icon: Icons.previous; look: Look.ghost; clicked => { root.previous(); } }
         Button { label: @tr("Next session"); icon: Icons.next; look: Look.ghost; clicked => { root.next(); } }

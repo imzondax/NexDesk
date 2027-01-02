@@ -1,5 +1,6 @@
 // NexDesk, ZNDX Software
 //! RDP sessions and terminals as native child windows, behind an engine-neutral interface.
+mod doctor;
 mod files;
 mod line;
 mod log;
@@ -10,9 +11,10 @@ mod ssh;
 mod terminal;
 mod wake;
 
+pub use doctor::{Finding, Service, examine};
 pub use files::{Entry, Files, inside};
 pub use line::{Line, open_line, serial_ports};
-pub use mstscax::MstscaxEngine;
+pub use mstscax::{MstscaxEngine, open_through_ssh};
 pub use remote::{Done, Progress, REMOTING, Task, Trouble, linux, windows};
 pub use scan::{Found, addresses, look, own_network};
 pub use ssh::{Ask, Question, SshTarget, askpass, open_ssh};
@@ -27,6 +29,20 @@ pub struct Gateway {
     pub username: String,
     /// UTF-16. Empty for an SSH key, and when the user has to be asked.
     pub password: Zeroizing<Vec<u16>>,
+}
+
+/// Who signs in, and what the server gets of it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum SignIn {
+    /// With the password in the target.
+    #[default]
+    Password,
+    /// Windows finds the login, and asks for it when it has to.
+    Windows,
+    /// With the password in the target, which the server does not get.
+    RestrictedAdmin,
+    /// With the login of the Windows user, which the server does not get.
+    CredentialGuard,
 }
 
 /// Deliberately has no `Debug`, so a password cannot end up in a log by accident.
@@ -46,6 +62,13 @@ pub struct Target {
     pub share_drives: bool,
     /// Let the server read and set this computer's clipboard.
     pub share_clipboard: bool,
+    pub share_printers: bool,
+    pub share_smart_cards: bool,
+    /// Play the server's sound on this computer.
+    pub sound: bool,
+    /// Open the administrative session.
+    pub admin: bool,
+    pub sign_in: SignIn,
 }
 
 /// Physical pixels, relative to the parent window.
@@ -80,6 +103,10 @@ pub struct Failure {
     pub no_password: bool,
     /// The server did not answer at all.
     pub unreachable: bool,
+    /// The user was already signed in when this happened.
+    pub ended: bool,
+    /// The network took the session away, so it is worth trying again.
+    pub dropped: bool,
     /// Windows' SSH client is missing or too old.
     pub no_ssh: bool,
     /// Why the serial port could not be opened.

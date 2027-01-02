@@ -140,6 +140,11 @@ export component Settings inherits Page {
                         Button { text: @tr("Forget all"); look: Look.danger; clicked => { App.popup = Popup.forget; } }
                     }
                     Row {
+                        title: @tr("Connection history");
+                        note: @tr("When you connected, to what, as whom and how it ended, in connections.csv on this computer. Without passwords.");
+                        Button { text: @tr("Open folder"); label: @tr("Connection history"); clicked => { App.open-logs(); } }
+                    }
+                    Row {
                         title: @tr("Log terminals to files");
                         note: @tr("Saves everything that new SSH, serial, Telnet, Rlogin and Raw sessions show, also secrets on the screen. The files stay on this computer until you delete them.");
                         HorizontalLayout {

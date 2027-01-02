@@ -1,18 +1,18 @@
 // NexDesk, ZNDX Software
 //! Tabs: connecting, showing and closing sessions. Everything here runs on the UI thread.
-use crate::ui::{App, MainWindow, Popup, Session, Status, View};
+use crate::ui::{App, MainWindow, Popup, Session, Status, Step, View};
 use crate::worker::{Command, Reply};
 use crate::{
     STATE, State, address, check_servers, handle, host, overlays, send, set_rows, shortcuts,
     show_list, shown_kind, ui, worker,
 };
-use nexdesk_core::{Connection, Gateway, Kind};
+use nexdesk_core::{Connection, Gateway, Kind, SignIn};
 use nexdesk_credentials::{Credential, CredentialError, CredentialStore, WindowsStore, prompt};
 use nexdesk_rdp::{
-    Ask, Bounds, Event, Failure, Line, MstscaxEngine, PortProblem, Question, RdpEngine, RdpSession,
-    SshTarget, Target, open_line, open_ssh,
+    Ask, Bounds, Event, Failure, Finding, Line, MstscaxEngine, PortProblem, Question, RdpEngine,
+    RdpSession, Service, SshTarget, Target, open_line, open_ssh, open_through_ssh,
 };
-use slint::{CloseRequestResponse, ComponentHandle, Timer, VecModel};
+use slint::{CloseRequestResponse, ComponentHandle, ModelRc, Timer, VecModel};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::Ordering::Relaxed;
@@ -36,12 +36,18 @@ struct Entry {
     gateway_password: Option<i64>,
     /// Why Windows did not save or delete the login, shown once connected.
     not_saved: Option<CredentialError>,
+    /// How many times NexDesk has tried again by itself since the network took the session.
+    retries: u32,
+    /// The connection in the history, or empty before NexDesk has tried to connect.
+    record: String,
 }
 
 /// How a connection signs in.
 struct SignedIn {
     login: Credential,
     gateway: Option<nexdesk_rdp::Gateway>,
+    /// The way to a remote desktop, and its password.
+    jump: Option<(Connection, Zeroizing<Vec<u16>>)>,
     not_saved: Option<CredentialError>,
 }
 
@@ -63,6 +69,8 @@ pub struct Sessions {
     generation: u64,
     quitting: bool,
     asked: Vec<Asked>,
+    /// The connections that "connect all" has not opened yet.
+    queue: Vec<i64>,
     model: Rc<VecModel<Session>>,
 }
 
@@ -77,6 +85,7 @@ impl Default for Sessions {
             generation: 0,
             quitting: false,
             asked: Vec::new(),
+            queue: Vec::new(),
             model: Rc::default(),
         }
     }
@@ -128,7 +137,83 @@ pub fn open(window: &MainWindow, id: i64) {
     if STATE.with_borrow(|s| s.sessions.ids().contains(&id)) {
         go(window, id);
     } else {
-        connect(window, id);
+        connect(window, id, true);
+    }
+}
+
+/// What to do with a connection that waits for its turn.
+#[derive(Debug, PartialEq)]
+enum Turn {
+    Now,
+    Wait,
+    Never,
+}
+
+/// `password` is where the connection's password is saved, and `saved` whether there is one.
+fn turn(tabs: &[Entry], password: Option<i64>, saved: bool) -> Turn {
+    let same = || tabs.iter().filter(|t| t.password == password);
+    // A wrong password must not go to all the others, because that can lock the account.
+    if same().any(|t| t.failure.as_ref().is_some_and(|f| f.bad_login)) {
+        return Turn::Never;
+    }
+    if same().any(|t| matches!(t.status, Status::Live | Status::Retry)) {
+        return Turn::Now;
+    }
+    // The first one tries the password for all. Without one, Windows asks one question at a time.
+    let busy = |t: &Entry| t.status == Status::Busy;
+    if same().any(busy) || !saved && tabs.iter().any(busy) {
+        return Turn::Wait;
+    }
+    Turn::Now
+}
+
+/// Connects to everything that the home page shows, without leaving the first tab.
+pub fn open_all(window: &MainWindow) {
+    STATE.with_borrow_mut(|s| {
+        let open = s.sessions.ids();
+        let shown = slint::Model::iter(&*s.rows).map(|item| i64::from(item.id));
+        s.sessions.queue = shown.filter(|id| !open.contains(id)).collect();
+    });
+    open_next(window, true);
+}
+
+/// Opens at most one waiting connection, and comes back while there are more.
+fn open_next(window: &MainWindow, first: bool) {
+    let next = STATE.with_borrow_mut(|s| {
+        let mut queue = std::mem::take(&mut s.sessions.queue);
+        if s.sessions.quitting {
+            return None;
+        }
+        let mut next = None;
+        queue.retain(|id| {
+            let Some(c) = s.connections.iter().find(|c| c.id == Some(*id)) else {
+                return false; // Deleted in the meantime.
+            };
+            let c = s.resolved(c);
+            let password = c.password_id();
+            let asks = c.kind.has_login()
+                && c.key_file.is_empty()
+                && c.sign_in.unwrap_or_default().with_password();
+            let saved = !asks || password.is_some_and(|id| s.logins.contains(&id));
+            match turn(&s.sessions.tabs, password, saved) {
+                Turn::Now if next.is_none() => next = Some(*id),
+                Turn::Now | Turn::Wait => return true,
+                Turn::Never => {}
+            }
+            false
+        });
+        s.sessions.queue = queue;
+        next
+    });
+    if let Some(id) = next
+        && !STATE.with_borrow(|s| s.sessions.ids().contains(&id))
+    {
+        connect(window, id, first);
+    }
+    if !STATE.with_borrow(|s| s.sessions.queue.is_empty()) {
+        Timer::single_shot(Duration::from_millis(300), || {
+            crate::with_window(|w| open_next(w, false));
+        });
     }
 }
 
@@ -188,17 +273,24 @@ pub fn send_ctrl_alt_del(_: &MainWindow) {
 
 pub fn retry(window: &MainWindow) {
     if let Some(id) = STATE.with_borrow(|s| s.sessions.active) {
-        connect(window, id);
+        connect(window, id, true);
     }
 }
 
-fn connect(window: &MainWindow, id: i64) {
+/// `show` goes to the tab.
+fn connect(window: &MainWindow, id: i64, show: bool) {
     let started = STATE.with_borrow_mut(|state| {
         let connection = state.connections.iter().find(|c| c.id == Some(id))?;
         let connection = connection.resolved(&state.shared, &state.defaults);
         let password = connection.password_id();
         let gateway = connection.gateway.as_deref().and_then(Gateway::parse);
-        let gateway_password = gateway_login(state, &connection, gateway.as_ref());
+        let jump = (gateway.as_ref())
+            .filter(|g| g.ssh && connection.kind == Kind::Rdp)
+            .map(|g| jump_host(state, &connection, g));
+        let gateway_password = match &jump {
+            Some(jump) => jump.password_id(),
+            None => gateway_login(state, &connection, gateway.as_ref()),
+        };
         let sessions = &mut state.sessions;
         sessions.generation += 1;
         let mut entry = Entry {
@@ -211,12 +303,15 @@ fn connect(window: &MainWindow, id: i64) {
             password,
             gateway_password,
             not_saved: None,
+            retries: 0,
+            record: String::new(),
         };
         let mut retry = false;
         match sessions.tabs.iter_mut().find(|t| t.id == id) {
             // A failed tab is used again. Any other tab is already connected or connecting.
             Some(tab) if tab.status == Status::Bad => {
                 std::mem::swap(tab, &mut entry);
+                tab.retries = entry.retries;
                 // A wrong password at the gateway says nothing about the one for the server.
                 let same = password == gateway_password;
                 retry = entry
@@ -228,30 +323,50 @@ fn connect(window: &MainWindow, id: i64) {
         }
         Some((
             connection,
-            gateway,
+            gateway.filter(|_| jump.is_none()),
+            jump,
             gateway_password,
             sessions.generation,
             retry,
         ))
     });
-    let Some((connection, gateway, gateway_password, generation, retry)) = started else {
+    let Some((connection, gateway, jump, gateway_password, generation, retry)) = started else {
         return;
     };
     show_list(window);
-    go(window, id);
+    if show {
+        go(window, id);
+    } else {
+        update_view(window);
+    }
 
+    // Remote Credential Guard uses the login of the Windows user, and cannot use another one.
+    let guard = connection.sign_in == Some(SignIn::CredentialGuard);
+    if guard && (gateway.is_some() || jump.is_some()) {
+        let app = window.global::<App>();
+        let failure = Failure {
+            text: app.invoke_guard_gateway_text().to_string(),
+            ..Default::default()
+        };
+        return closed(window, id, generation, Some(failure));
+    }
+    let asks = connection.sign_in.unwrap_or_default().with_password();
     let message = sign_in_text(window, &connection.host);
     let gateway = gateway.map(|g| (sign_in_text(window, &g.host), g));
     let parent = host::handle();
     let weak = window.as_weak();
     std::thread::spawn(move || {
-        let login = if connection.kind.has_login() && connection.key_file.is_empty() {
+        let login = if connection.kind.has_login() && connection.key_file.is_empty() && asks {
             sign_in(&connection, parent, &message, retry)
         } else {
             // Only an encrypted key has a password, and ssh.exe asks for it then. The types without
-            // a login need nothing.
+            // a login need nothing. With the others, Windows signs in by itself.
+            let username = match guard {
+                true => String::new(),
+                false => crate::full_username(&connection),
+            };
             let key = Credential {
-                username: connection.username.clone(),
+                username,
                 password: Zeroizing::default(),
             };
             Ok(Some((key, None)))
@@ -276,9 +391,24 @@ fn connect(window: &MainWindow, id: i64) {
                     }
                 }
             };
+            let jump = jump.map(|jump| {
+                let store = WindowsStore::default();
+                let saved = (jump.password_id().filter(|_| jump.key_file.is_empty()))
+                    .and_then(|id| store.read(id).ok()?);
+                let password = match saved {
+                    Some(saved) => saved.password,
+                    // The same user has the same password on both, and otherwise ssh.exe asks.
+                    None if jump.username == login.username && jump.key_file.is_empty() => {
+                        login.password.clone()
+                    }
+                    None => Zeroizing::default(),
+                };
+                (jump, password)
+            });
             Ok(Some(SignedIn {
                 login,
                 gateway,
+                jump,
                 not_saved,
             }))
         });
@@ -294,6 +424,38 @@ fn connect(window: &MainWindow, id: i64) {
             }
         });
     });
+}
+
+/// How to sign in to the jump host of a remote desktop: as the SSH connection that is saved for it.
+/// Without one, as the user in the address or the one for the server.
+fn jump_host(state: &State, c: &Connection, gateway: &Gateway) -> Connection {
+    let port = gateway.port.unwrap_or(Kind::Ssh.default_port());
+    let user = |c: &Connection| {
+        gateway.username.is_empty() || c.username.eq_ignore_ascii_case(&gateway.username)
+    };
+    let saved = (state.connections.iter())
+        .filter(|c| c.kind == Kind::Ssh && c.port == port)
+        .filter(|c| c.host.eq_ignore_ascii_case(&gateway.host))
+        .map(|c| state.resolved(c))
+        .find(user);
+    saved.unwrap_or_else(|| Connection {
+        kind: Kind::Ssh,
+        name: gateway.host.clone(),
+        host: gateway.host.clone(),
+        port,
+        username: match gateway.username.as_str() {
+            "" => crate::full_username(c),
+            username => username.to_owned(),
+        },
+        login: gateway_login(state, c, Some(gateway)).filter(|id| *id < 0),
+        ..Default::default()
+    })
+}
+
+/// An address of this computer for one connection, so that Windows keeps their certificates apart.
+fn local_address(id: i64) -> String {
+    let [.., a, b, c] = id.to_be_bytes();
+    format!("127.{}.{b}.{c}", 64 | a & 63)
 }
 
 /// Where the password for the gateway or jump host of a resolved connection is saved.
@@ -439,6 +601,7 @@ fn start(
     let SignedIn {
         login,
         gateway,
+        jump,
         not_saved,
     } = signed_in;
     let bounds = area(window);
@@ -462,12 +625,24 @@ fn start(
             return closed(window, id, generation, Some(failure));
         }
     };
-    let ask = ask(window, id, generation, &connection, &login.username);
+    let ask = match &jump {
+        Some((jump, _)) => ask(window, id, generation, jump, &jump.username),
+        None => ask(window, id, generation, &connection, &login.username),
+    };
     STATE.with_borrow_mut(|state| {
         let Some(tab) = state.sessions.tab(id, generation) else {
             return; // Closed while signing in.
         };
         tab.not_saved = not_saved;
+        tab.record = [
+            &connection.name,
+            &address(&connection),
+            connection.kind.name(),
+            &login.username,
+            connection.gateway.as_deref().unwrap_or_default(),
+        ]
+        .map(nexdesk_core::cell)
+        .join(",");
         let on_event = Box::new(move |event| {
             let _ = weak.upgrade_in_event_loop(move |window| match event {
                 Event::Connected { verified } => {
@@ -516,8 +691,34 @@ fn start(
             share_drives: connection.share_drives,
             // On when nothing says otherwise.
             share_clipboard: connection.share_clipboard != Some(false),
+            share_printers: connection.share_printers,
+            share_smart_cards: connection.share_smart_cards,
+            sound: connection.sound,
+            admin: connection.admin,
+            sign_in: match connection.sign_in.unwrap_or_default() {
+                SignIn::Password => nexdesk_rdp::SignIn::Password,
+                SignIn::Windows => nexdesk_rdp::SignIn::Windows,
+                SignIn::RestrictedAdmin => nexdesk_rdp::SignIn::RestrictedAdmin,
+                SignIn::CredentialGuard => nexdesk_rdp::SignIn::CredentialGuard,
+            },
         };
-        tab.session = Some(MstscaxEngine.open(host::handle(), bounds, target, on_event));
+        tab.session = Some(match jump {
+            None => MstscaxEngine.open(host::handle(), bounds, target, on_event),
+            Some((jump, password)) => {
+                let jump = SshTarget {
+                    host: jump.host,
+                    port: jump.port,
+                    username: jump.username,
+                    password,
+                    key_file: jump.key_file,
+                    known_hosts,
+                    jump: None,
+                    log: None,
+                };
+                let (parent, local) = (host::handle(), local_address(id));
+                open_through_ssh(parent, bounds, target, jump, local, ask, on_event)
+            }
+        });
     });
 }
 
@@ -556,18 +757,20 @@ fn ask(
     let key_text = app.invoke_key_text(connection.key_file.as_str().into());
     let (key_text, username) = (key_text.to_string(), username.to_owned());
     let server = connection.name.clone();
+    // The jump host may have a connection of its own, which the key's password belongs to.
+    let key_id = connection.id.unwrap_or(id);
     let parent = host::handle();
     let weak = window.as_weak();
     Arc::new(move |question| match question {
         Question::Passphrase => {
             let store = WindowsStore::default();
-            if let Ok(Some(saved)) = store.read(id) {
+            if let Ok(Some(saved)) = store.read(key_id) {
                 return Some(saved.password);
             }
             let answer = prompt(parent, &key_text, &username, false, true).ok()??;
             if answer.remember {
                 // Not saved means that NexDesk asks again the next time.
-                let _ = store.save(id, &answer.credential);
+                let _ = store.save(key_id, &answer.credential);
             }
             Some(answer.credential.password)
         }
@@ -676,12 +879,14 @@ fn connected(window: &MainWindow, id: i64, generation: u64, verified: bool, full
     let first = STATE.with_borrow_mut(|state| {
         let tab = state.sessions.tab(id, generation)?;
         tab.verified = verified;
-        (tab.status == Status::Busy).then(|| tab.not_saved.take())
+        tab.retries = 0;
+        (tab.status == Status::Busy).then(|| (tab.not_saved.take(), tab.record.clone()))
     });
     // After a network drop this may come again, and then only the status counts.
     if set_status(window, id, generation, Status::Live)
-        && let Some(not_saved) = first
+        && let Some((not_saved, connection)) = first
     {
+        record(window, "connected", &connection, "");
         send(Command::Used(id, not_saved));
         let shown = STATE
             .with_borrow(|s| !s.sessions.full && s.sessions.shown().is_some_and(|t| t.id == id));
@@ -691,7 +896,135 @@ fn connected(window: &MainWindow, id: i64, generation: u64, verified: bool, full
     }
 }
 
+/// How long to wait before trying again by itself, or `None` to leave it to the user.
+fn pause(failure: &Failure, retries: u32) -> Option<Duration> {
+    // After the network took a session away, the server may be out of reach for a while. About 10
+    // minutes in all, which is enough for a restart or a computer that wakes up.
+    let worth_it = failure.dropped || retries > 0 && failure.unreachable;
+    (worth_it && retries < 22).then(|| Duration::from_secs(30.min(2 << retries.min(4))))
+}
+
+/// Whether NexDesk can sign in again without asking the user.
+fn may_retry(
+    connections: &[Connection],
+    shared: &[nexdesk_core::Login],
+    defaults: &[nexdesk_core::Defaults],
+    logins: &std::collections::BTreeSet<i64>,
+    id: i64,
+) -> bool {
+    let found = connections.iter().find(|c| c.id == Some(id));
+    found
+        .map(|c| c.resolved(shared, defaults))
+        .is_some_and(|c| {
+            // What ran in a terminal is gone anyway.
+            c.kind == Kind::Rdp
+                && (!c.sign_in.unwrap_or_default().with_password()
+                    || c.password_id().is_some_and(|id| logins.contains(&id)))
+        })
+}
+
+/// Finds out how far this computer gets towards the server on screen, or the first one on the way.
+pub fn examine(window: &MainWindow) {
+    let Some((id, host, port, service)) = STATE.with_borrow(|s| {
+        let id = s.sessions.shown()?.id;
+        let c = s.connections.iter().find(|c| c.id == Some(id))?;
+        let c = s.resolved(c);
+        let service = match c.kind {
+            Kind::Rdp => Service::Rdp,
+            Kind::Ssh => Service::Ssh,
+            _ => Service::Other,
+        };
+        let gateway = c.gateway.as_deref().and_then(Gateway::parse);
+        Some(match gateway {
+            None => (id, c.host, c.port, service),
+            Some(g) if g.ssh || c.kind == Kind::Ssh => {
+                let port = g.port.unwrap_or(Kind::Ssh.default_port());
+                (id, g.host, port, Service::Ssh)
+            }
+            Some(g) => (id, g.host, g.port.unwrap_or(443), Service::Other),
+        })
+    }) else {
+        return;
+    };
+    let app = window.global::<App>();
+    app.set_examined(id as i32);
+    app.set_examined_host(slint::format!("{host}:{port}"));
+    app.set_findings(ModelRc::default());
+    let weak = window.as_weak();
+    std::thread::spawn(move || {
+        let findings = nexdesk_rdp::examine(&host, port, service);
+        let _ = weak.upgrade_in_event_loop(move |window| {
+            let app = window.global::<App>();
+            // The user may have asked about another one meanwhile.
+            if i64::from(app.get_examined()) == id {
+                let findings: Vec<ui::Finding> = findings.iter().map(shown_finding).collect();
+                app.set_findings(ModelRc::new(VecModel::from(findings)));
+            }
+        });
+    });
+}
+
+fn shown_finding(finding: &Finding) -> ui::Finding {
+    let (step, detail) = match finding {
+        Finding::Address(ip) => (Step::Address, ip.as_str()),
+        Finding::NoAddress => (Step::NoAddress, ""),
+        Finding::Open => (Step::Open, ""),
+        Finding::Refused => (Step::Refused, ""),
+        Finding::Silent => (Step::Silent, ""),
+        Finding::NoRoute => (Step::NoRoute, ""),
+        Finding::Rdp { nla: true } => (Step::Rdp, ""),
+        Finding::Rdp { nla: false } => (Step::NoNla, ""),
+        Finding::Ssh(version) => (Step::Ssh, version.as_str()),
+        Finding::Strange => (Step::Strange, ""),
+    };
+    ui::Finding {
+        step,
+        good: finding.is_good(),
+        detail: detail.into(),
+    }
+}
+
+/// Connects again, unless the user has closed the tab or done it already.
+fn try_again(window: &MainWindow, id: i64, generation: u64) {
+    let waiting = STATE.with_borrow_mut(|s| {
+        let tab = s.sessions.tab(id, generation);
+        let tab = tab.filter(|t| t.status == Status::Retry && t.session.is_none());
+        tab.map(|t| t.status = Status::Bad).is_some()
+    });
+    if waiting {
+        connect(window, id, false);
+    }
+}
+
+/// shortcut: on the window's thread, so that the last lines are there when NexDesk quits. Move it
+/// to the worker if the folder can be on a slow disk.
+fn record(window: &MainWindow, event: &str, connection: &str, detail: &str) {
+    if !connection.is_empty()
+        && let Err(e) = worker::record(event, connection, detail)
+    {
+        handle(window, Reply::Failed(e.into()));
+    }
+}
+
+/// How a session ended, for the history.
+fn ending(failure: Option<&Failure>) -> (&'static str, &str) {
+    match failure {
+        None => ("closed", ""),
+        Some(f) if f.ended || f.dropped => ("ended", &f.text),
+        Some(f) if f.bad_login => ("failed", "login refused"),
+        Some(f) if f.unreachable && f.text.is_empty() => ("failed", "no answer"),
+        Some(f) => ("failed", &f.text),
+    }
+}
+
 fn closed(window: &MainWindow, id: i64, generation: u64, failure: Option<Failure>) {
+    let connection = STATE.with_borrow(|s| {
+        let mut tabs = s.sessions.tabs.iter().chain(&s.sessions.closing);
+        let tab = tabs.find(|t| t.id == id && t.generation == generation);
+        tab.map(|t| t.record.clone()).unwrap_or_default()
+    });
+    let (event, detail) = ending(failure.as_ref());
+    record(window, event, &connection, detail);
     if let Some(failure) = failure.as_ref().filter(|f| f.wrong_password) {
         // Sending a wrong password again and again can lock the account.
         let password = STATE.with_borrow(|s| {
@@ -711,9 +1044,23 @@ fn closed(window: &MainWindow, id: i64, generation: u64, failure: Option<Failure
         let sessions = &mut state.sessions;
         sessions.closing.retain(|t| t.generation != generation);
         sessions.asked.retain(|a| a.generation != generation);
+        let may_retry = may_retry(
+            &state.connections,
+            &state.shared,
+            &state.defaults,
+            &state.logins,
+            id,
+        );
         if let Some(tab) = sessions.tab(id, generation) {
             tab.session = None;
-            if failure.is_some() {
+            let wait = failure.as_ref().filter(|_| may_retry);
+            if let Some(wait) = wait.and_then(|f| pause(f, tab.retries)) {
+                tab.status = Status::Retry;
+                tab.retries += 1;
+                Timer::single_shot(wait, move || {
+                    crate::with_window(|w| try_again(w, id, generation));
+                });
+            } else if failure.is_some() {
                 tab.status = Status::Bad;
                 tab.failure = failure;
             } else {
@@ -789,7 +1136,10 @@ pub fn refresh_tabs(window: &MainWindow) -> Option<i64> {
                 kind: shown_kind(c.kind),
                 with_key: !c.key_file.is_empty(),
                 gateway: match &tab.failure {
-                    Some(f) if f.gateway => c.gateway.as_deref().unwrap_or_default().into(),
+                    Some(f) if f.gateway => {
+                        let gateway = c.gateway.as_deref().unwrap_or_default();
+                        gateway.trim_start_matches("ssh://").into()
+                    }
                     _ => Default::default(),
                 },
                 no_ssh: tab.failure.as_ref().is_some_and(|f| f.no_ssh),
@@ -809,6 +1159,9 @@ pub fn refresh_tabs(window: &MainWindow) -> Option<i64> {
                     Some(PortProblem::Settings) => ui::PortProblem::Settings,
                 },
                 error: tab.failure.as_ref().map_or("", |f| &f.text).into(),
+                ended: tab.failure.as_ref().is_some_and(|f| f.ended),
+                environment: crate::shown_environment(&c),
+                notes: c.notes.as_str().into(),
             })
             .collect();
         let index = rows
@@ -920,6 +1273,7 @@ pub fn close_all() -> CloseRequestResponse {
     let waiting = STATE.with_borrow_mut(|state| {
         let sessions = &mut state.sessions;
         sessions.asked.clear();
+        sessions.queue.clear();
         for tab in std::mem::take(&mut sessions.tabs) {
             disconnect(tab, &mut sessions.closing);
         }
@@ -951,7 +1305,121 @@ mod tests {
             password: None,
             gateway_password: None,
             not_saved: None,
+            retries: 0,
+            record: String::new(),
         }
+    }
+
+    #[test]
+    fn the_history_tells_how_a_session_ended() {
+        let failure = |f: Failure| ending(Some(&f)).0;
+        let text = || "x".to_owned();
+        assert_eq!(ending(None), ("closed", ""));
+        let (dropped, bad_login) = (true, true);
+        let f = Failure {
+            dropped,
+            text: text(),
+            ..Default::default()
+        };
+        assert_eq!(failure(f), "ended");
+        let f = Failure {
+            bad_login,
+            text: text(),
+            ..Default::default()
+        };
+        assert_eq!(ending(Some(&f)), ("failed", "login refused"));
+        assert_eq!(failure(Failure::default()), "failed");
+    }
+
+    #[test]
+    fn tries_again_only_when_the_network_was_the_problem() {
+        let dropped = Failure {
+            dropped: true,
+            ..Default::default()
+        };
+        let silent = Failure {
+            unreachable: true,
+            ..Default::default()
+        };
+        assert_eq!(pause(&dropped, 0), Some(Duration::from_secs(2)));
+        assert_eq!(pause(&silent, 0), None, "a first connect that fails");
+        assert_eq!(pause(&silent, 9), Some(Duration::from_secs(30)));
+        assert_eq!(
+            pause(&Failure::default(), 3),
+            None,
+            "for example a refused login"
+        );
+        assert_eq!(pause(&silent, 22), None);
+        let all: u64 = (0..22).map(|n| pause(&dropped, n).unwrap().as_secs()).sum();
+        assert!((540..660).contains(&all), "{all}");
+    }
+
+    #[test]
+    fn a_jump_host_signs_in_as_its_own_connection() {
+        let c = Connection {
+            id: Some(5),
+            username: "admin".into(),
+            domain: "KG".into(),
+            ..Default::default()
+        };
+        let mut state = State {
+            connections: vec![Connection {
+                id: Some(9),
+                kind: Kind::Ssh,
+                host: "Jump".into(),
+                port: 22,
+                username: "ola".into(),
+                key_file: "k".into(),
+                login: Some(0),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let jump = |state: &State, text: &str| {
+            let j = jump_host(state, &c, &Gateway::parse(text).unwrap());
+            (j.id, j.username, j.key_file, j.port)
+        };
+        let own = (Some(9), "ola".to_owned(), "k".to_owned(), 22);
+        assert_eq!(jump(&state, "ssh://jump"), own);
+        assert_eq!(jump(&state, "ssh://OLA@jump"), own);
+        let other = |user: &str, port| (None, user.to_owned(), String::new(), port);
+        assert_eq!(jump(&state, "ssh://kari@jump"), other("kari", 22));
+        assert_eq!(jump(&state, "ssh://jump:2222"), other(r"KG\admin", 2222));
+        state.connections.clear();
+        assert_eq!(jump(&state, "ssh://jump"), other(r"KG\admin", 22));
+    }
+
+    #[test]
+    fn every_connection_has_its_own_local_address() {
+        assert_eq!(local_address(5), "127.64.0.5");
+        assert_eq!(local_address(70_000), "127.65.17.112");
+    }
+
+    #[test]
+    fn connecting_to_all_tries_a_shared_password_only_once() {
+        let with = |password, status, bad_login: bool| Entry {
+            password: Some(password),
+            status,
+            failure: bad_login.then(|| Failure {
+                bad_login,
+                ..Default::default()
+            }),
+            ..tab(1)
+        };
+        let now = |tabs: &[Entry], saved| turn(tabs, Some(-1), saved);
+        assert_eq!(now(&[], true), Turn::Now);
+        let busy = [with(-1, Status::Busy, false)];
+        assert_eq!(now(&busy, true), Turn::Wait);
+        assert_eq!(now(&[with(-1, Status::Live, false)], true), Turn::Now);
+        assert_eq!(now(&[with(-1, Status::Bad, false)], true), Turn::Now);
+        let refused = [with(-1, Status::Live, false), with(-1, Status::Bad, true)];
+        assert_eq!(now(&refused, true), Turn::Never);
+        // Another password does not matter, unless Windows is asking for it.
+        let other = [with(7, Status::Busy, false)];
+        assert_eq!(
+            (now(&other, true), now(&other, false)),
+            (Turn::Now, Turn::Wait)
+        );
     }
 
     #[test]

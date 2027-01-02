@@ -4,7 +4,7 @@ import { Tokens, Icons } from "tokens.slint";
 import { FilesDialog } from "files.slint";
 import { Maintain } from "maintain.slint";
 import { Scan } from "scan.slint";
-import { Button, Dot, Heading, Icon, Label, Logo, Look, NavItem, Note, Press, Status } from "controls.slint";
+import { Button, Dot, Environment, Heading, Icon, Label, Logo, Look, Mark, NavItem, Note, Press, Status } from "controls.slint";
 import { App, Kind, Popup, PortProblem, View } from "app.slint";
 import { Home } from "home.slint";
 import { Settings } from "settings.slint";
@@ -17,6 +17,7 @@ component SessionTab inherits Press {
     in property <Kind> kind;
     in property <Status> status;
     in property <bool> current;
+    in property <Environment> environment;
     callback close();
     label: name;
     accessible-role: tab;
@@ -41,6 +42,7 @@ component SessionTab inherits Press {
             min-width: 0px;
             font-weight: root.current ? 600 : 400;
         }
+        VerticalLayout { alignment: center; Mark { environment: root.environment; } }
         VerticalLayout {
             alignment: center;
             Button {
@@ -168,6 +170,7 @@ export component MainWindow inherits Window {
                         name: item.name;
                         kind: item.kind;
                         status: item.status;
+                        environment: item.environment;
                         current: App.view == View.session && i == App.tab-index;
                         clicked => { App.go(item.id); }
                         close => { App.close-tab(item.id); }
@@ -295,6 +298,7 @@ export component MainWindow inherits Window {
                         padding-left: 20px;
                         padding-right: 8px;
                         spacing: 6px;
+                        VerticalLayout { alignment: center; Mark { environment: App.current.environment; } }
                         Label { text: App.current.host; font-family: Tokens.mono; font-size: 12.5px; min-width: 0px; }
                         if root.roomy && root.live: security := HorizontalLayout {
                             padding-left: 12px;
@@ -329,7 +333,7 @@ export component MainWindow inherits Window {
                             border-radius: root.chrome ? 14px : 0px;
                             background: Tokens.sunken;
                             if App.view == View.session && !root.live: VerticalLayout {
-                                width: min(460px, parent.width - 64px);
+                                width: min(560px, parent.width - 64px);
                                 alignment: center;
                                 spacing: 12px;
                                 HorizontalLayout { alignment: start; Dot { status: App.current.status; size: 18px; } }
@@ -338,6 +342,7 @@ export component MainWindow inherits Window {
                                     wrap: word-wrap;
                                     text: App.current.status != Status.bad
                                         ? (App.current.status == Status.retry ? @tr("Reconnecting to {}", App.current.name) : @tr("Connecting to {}", App.current.name))
+                                        : App.current.ended ? @tr("The session on {} ended", App.current.name)
                                         : App.current.bad-login || App.current.no-password ? @tr("Could not sign in to {}", App.current.name) : @tr("Could not reach {}", App.current.name);
                                 }
                                 Note {
@@ -359,12 +364,25 @@ export component MainWindow inherits Window {
                                         : App.current.error == "" ? @tr("The connection was lost. Your other sessions are not affected.")
                                         : @tr("{} Your other sessions are not affected.", App.current.error);
                                 }
+                                if App.current.notes != "": Note { text: App.current.notes; }
+                                if App.current.status == Status.bad && App.examined == App.current.id: VerticalLayout {
+                                    spacing: 6px;
+                                    Label { text: App.examined-host; font-family: Tokens.mono; font-size: 12.5px; }
+                                    if App.findings.length == 0: Note { text: @tr("Checking…"); }
+                                    for f in App.findings: HorizontalLayout {
+                                        spacing: 10px;
+                                        VerticalLayout { alignment: start; padding-top: 4px; Dot { status: f.good ? Status.live : Status.bad; } }
+                                        Note { text: App.finding-text(f); horizontal-stretch: 1; }
+                                    }
+                                    if App.findings.length > 0 && App.findings[App.findings.length - 1].good: Note { text: @tr("The way there works, so the problem is the login, the certificate or the server itself."); }
+                                }
                                 HorizontalLayout {
                                     padding-top: 12px;
                                     spacing: 8px;
                                     alignment: start;
-                                    if App.current.status == Status.bad: Button { text: @tr("Try again"); look: Look.primary; clicked => { App.retry(); } }
+                                    if App.current.status == Status.bad: Button { text: @tr("Try again"); look: Look.primary; clicked => { App.examined = 0; App.retry(); } }
                                     if App.current.status == Status.bad: Button { text: @tr("Edit connection"); clicked => { App.edit(App.current.id); } }
+                                    if App.current.status == Status.bad && App.current.kind != Kind.serial: Button { text: @tr("Find the problem"); clicked => { App.examine(); } }
                                     Button {
                                         text: App.current.status == Status.bad ? @tr("Close tab") : @tr("Cancel");
                                         clicked => { App.close-tab(App.current.id); }

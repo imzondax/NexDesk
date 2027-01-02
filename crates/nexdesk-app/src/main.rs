@@ -15,7 +15,8 @@ mod when;
 mod worker;
 
 use nexdesk_core::{
-    Connection, Defaults, ImportError, Imported, InvalidConnection, Kind, Login, Serial, parse_tags,
+    Connection, Defaults, Environment, ImportError, Imported, InvalidConnection, Kind, Login,
+    Serial, SignIn, parse_tags,
 };
 use nexdesk_credentials::Credential;
 use sessions::Sessions;
@@ -169,6 +170,29 @@ fn shown_kind(kind: Kind) -> ui::Kind {
     found.map_or(ui::Kind::Rdp, |k| k.1)
 }
 
+/// The same, in the order of the editor after "as the group".
+const ENVIRONMENTS: [(Environment, ui::Environment); 3] = [
+    (Environment::None, ui::Environment::None),
+    (Environment::Test, ui::Environment::Test),
+    (Environment::Production, ui::Environment::Production),
+];
+const SIGN_INS: [SignIn; 4] = [
+    SignIn::Password,
+    SignIn::Windows,
+    SignIn::RestrictedAdmin,
+    SignIn::CredentialGuard,
+];
+
+fn shown_environment(c: &Connection) -> ui::Environment {
+    let found = ENVIRONMENTS.iter().find(|e| Some(e.0) == c.environment);
+    found.map_or(ui::Environment::None, |e| e.1)
+}
+
+/// The place in the list of choices.
+fn choice_of<T: PartialEq>(mut list: impl Iterator<Item = T>, wanted: &T) -> i32 {
+    list.position(|t| t == *wanted).map_or(0, |i| i as i32)
+}
+
 fn full_username(c: &Connection) -> String {
     if c.domain.is_empty() || c.username.is_empty() {
         c.username.clone()
@@ -230,6 +254,16 @@ fn to_form(c: &Connection, shared: &[Login]) -> Form {
         gateway: c.gateway.as_deref().unwrap_or_default().into(),
         mac: c.mac.as_str().into(),
         direct: c.gateway.as_deref() == Some(""),
+        admin: c.admin,
+        // 0 follows the group.
+        sign_in: (c.sign_in).map_or(0, |s| choice_of(SIGN_INS.into_iter(), &s) + 1),
+        share_printers: c.share_printers,
+        share_smart_cards: c.share_smart_cards,
+        sound: c.sound,
+        environment: (c.environment).map_or(0, |e| {
+            choice_of(ENVIRONMENTS.into_iter().map(|e| e.0), &e) + 1
+        }),
+        notes: c.notes.as_str().into(),
         remember: false,
     }
 }
@@ -319,6 +353,15 @@ fn from_form(
             gateway => Some(gateway.to_owned()),
         },
         mac: shown(&form.mac, rdp || ssh),
+        admin: form.admin && rdp,
+        sign_in: SIGN_INS.get((form.sign_in - 1) as usize).copied(),
+        share_printers: form.share_printers,
+        share_smart_cards: form.share_smart_cards,
+        sound: form.sound,
+        environment: ENVIRONMENTS
+            .get((form.environment - 1) as usize)
+            .map(|e| e.0),
+        notes: form.notes.to_string(),
         last_used: None,
     }
     .validated()
@@ -343,8 +386,15 @@ fn matches(c: &Connection, filter: &str, query: &str, now: i64) -> bool {
                     .is_some_and(|tag| c.tags.iter().any(|t| t == tag))
         }
     };
-    let text =
-        [&c.name, &address(c), &full_username(c), &c.tags.join(" ")].map(|t| t.to_lowercase());
+    let text = [
+        &c.name,
+        &address(c),
+        &full_username(c),
+        &c.tags.join(" "),
+        &c.group,
+        &c.notes,
+    ]
+    .map(|t| t.to_lowercase());
     let query = query.trim().to_lowercase();
     in_filter && text.iter().any(|t| t.contains(&query))
 }
@@ -497,6 +547,7 @@ fn show_list(window: &MainWindow) {
             status: sessions::status_of(&state.sessions, c.id),
             reach: reach_of(state, c),
             upkeep: maintain::upkeep(state, c.id),
+            environment: shown_environment(c),
         };
         // A group that only has defaults is there too, so that they can be found and removed.
         let empty = state.defaults.iter().map(|d| (d.group.as_str(), 0));
@@ -522,6 +573,8 @@ fn show_list(window: &MainWindow) {
         set_rows(&state.top, all.iter().take(MOST_USED).map(item).collect());
         let rows = all.iter().filter(|c| matches(c, &filter, &query, now));
         set_rows(&state.rows, rows.map(item).collect());
+        let group = filter.strip_prefix("g:").unwrap_or_default();
+        app.set_group_notes(state.defaults_of(group).notes.into());
     });
 }
 
@@ -559,6 +612,9 @@ fn group_form(name: &str) -> GroupForm {
             gateway: d.gateway.into(),
             jump_host: d.jump_host.into(),
             share_clipboard: d.share_clipboard,
+            sign_in: choice_of(SIGN_INS.into_iter(), &d.sign_in),
+            environment: choice_of(ENVIRONMENTS.into_iter().map(|e| e.0), &d.environment),
+            notes: d.notes.into(),
         }
     })
 }
@@ -586,6 +642,14 @@ fn save_group(window: &MainWindow) {
         gateway: gateway.to_owned(),
         jump_host: jump_host.to_owned(),
         share_clipboard: form.share_clipboard,
+        sign_in: SIGN_INS
+            .get(form.sign_in as usize)
+            .copied()
+            .unwrap_or_default(),
+        environment: (ENVIRONMENTS.get(form.environment as usize))
+            .map(|e| e.0)
+            .unwrap_or_default(),
+        notes: form.notes.to_string(),
     };
     if defaults(&form.gateway, "").validated().is_err() {
         app.set_problem(Problem::Gateway);
@@ -876,7 +940,9 @@ fn handle(window: &MainWindow, reply: Reply) {
         let form = app.get_form();
         let own = STATE.with_borrow(|s| {
             let saved = s.connections.iter().find(|c| c.id == Some(id));
-            saved.is_some_and(|c| s.resolved(c).login == Some(0))
+            saved.map(|c| s.resolved(c)).is_some_and(|c| {
+                c.login == Some(0) && c.sign_in.unwrap_or_default().with_password()
+            })
         });
         if form.remember && form.kind == ui::Kind::Rdp && own {
             sessions::save_login(window, id);
@@ -1006,6 +1072,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     apply_look(&window);
 
     app.on_filter_changed(|| with_window(show_list));
+    app.on_open_all(|| with_window(sessions::open_all));
     app.on_open(|id| with_window(|w| sessions::open(w, id.into())));
     app.on_maintain(|id| with_window(|w| maintain::open(w, id.into())));
     app.on_choose(|index, on| with_window(|w| maintain::choose(w, index, on)));
@@ -1122,6 +1189,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     app.on_go(|id| with_window(|w| sessions::go(w, id.into())));
     app.on_close_tab(|id| with_window(|w| sessions::close_tab(w, id.into())));
     app.on_retry(|| with_window(sessions::retry));
+    app.on_examine(|| with_window(sessions::examine));
     app.on_ctrl_alt_del(|| with_window(sessions::send_ctrl_alt_del));
     app.on_toggle_full(|| with_window(sessions::toggle_full));
     app.on_open_palette(|| with_window(overlays::toggle_quick_switch));
@@ -1181,6 +1249,13 @@ mod tests {
             login: Some(0),
             gateway: Some("gw".into()),
             mac: "00:1B:21:3C:4D:5E".into(),
+            admin: true,
+            sign_in: Some(SignIn::CredentialGuard),
+            share_printers: true,
+            share_smart_cards: true,
+            sound: false,
+            environment: Some(Environment::Production),
+            notes: "a\nb".into(),
             last_used: None,
         }
     }
@@ -1202,6 +1277,8 @@ mod tests {
         assert_eq!(edited(&c), Ok(c));
         let c = Connection {
             kind: Kind::Ssh,
+            admin: false,
+            sign_in: None,
             key_file: "C:\\k".into(),
             domain: String::new(),
             resolution: None,
@@ -1210,6 +1287,8 @@ mod tests {
         assert_eq!(edited(&c), Ok(c));
         let mut c = Connection {
             kind: Kind::Telnet,
+            admin: false,
+            sign_in: None,
             username: String::new(),
             domain: String::new(),
             resolution: None,
@@ -1320,6 +1399,7 @@ mod tests {
         let c = example();
         for filter in ["all", "favourites", "g:Drift", "#b"] {
             assert!(matches(&c, filter, "SRV:33", 0), "{filter}");
+            assert!(matches(&c, filter, "drift", 0), "{filter}");
             assert!(!matches(&c, filter, "other", 0), "{filter}");
         }
         for filter in ["recent", "g:Dri", "#c"] {

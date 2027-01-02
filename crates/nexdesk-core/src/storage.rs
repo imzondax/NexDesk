@@ -1,12 +1,14 @@
 // NexDesk, ZNDX Software
-use crate::model::{Connection, Defaults, InvalidConnection, Kind, Login, Serial, parse_tags};
+use crate::model::{
+    Connection, Defaults, Environment, InvalidConnection, Kind, Login, Serial, SignIn, parse_tags,
+};
 use crate::transfer::Imported;
 use rusqlite::{Connection as Db, params};
 use std::collections::HashMap;
 use std::path::Path;
 use thiserror::Error;
 
-const SCHEMA_VERSION: i64 = 8;
+const SCHEMA_VERSION: i64 = 9;
 const DAY: i64 = 86_400;
 /// A use counts half as much after this many days.
 const HALF_LIFE_DAYS: f64 = 14.0;
@@ -25,6 +27,29 @@ pub enum StorageError {
     Invalid(#[from] InvalidConnection),
 }
 
+/// An older NexDesk cannot open the database once it is upgraded, so a copy stays for it.
+fn keep_copy(db: &Db, path: &Path) -> Result<(), StorageError> {
+    let version: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    if !(1..SCHEMA_VERSION).contains(&version) {
+        return Ok(());
+    }
+    let copy = path.with_file_name(format!("{COPY}{version}.db"));
+    // One is there already when the last upgrade did not finish, or the user went back.
+    match std::fs::remove_file(&copy) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+        _ => {}
+    }
+    db.execute("VACUUM INTO ?1", [copy.to_string_lossy()])?;
+    Ok(())
+}
+
+const COPY: &str = "nexdesk-before-v";
+
+/// Whether a file in the data folder is a copy from before an upgrade.
+pub fn is_copy(name: &str) -> bool {
+    name.starts_with(COPY)
+}
+
 /// Blocking SQLite storage. Use it from a worker thread. Holds no passwords.
 pub struct Storage {
     db: Db,
@@ -35,7 +60,9 @@ impl Storage {
         if let Some(folder) = path.parent() {
             std::fs::create_dir_all(folder)?;
         }
-        Self::prepare(Db::open(path)?)
+        let db = Db::open(path)?;
+        keep_copy(&db, path)?;
+        Self::prepare(db)
     }
 
     fn prepare(mut db: Db) -> Result<Self, StorageError> {
@@ -117,6 +144,20 @@ impl Storage {
         if version < 8 {
             tx.execute_batch("ALTER TABLE connection ADD COLUMN mac TEXT NOT NULL DEFAULT '';")?;
         }
+        if version < 9 {
+            tx.execute_batch(
+                "ALTER TABLE connection ADD COLUMN admin INTEGER NOT NULL DEFAULT 0;
+                ALTER TABLE connection ADD COLUMN sign_in TEXT;
+                ALTER TABLE connection ADD COLUMN share_printers INTEGER NOT NULL DEFAULT 0;
+                ALTER TABLE connection ADD COLUMN share_smart_cards INTEGER NOT NULL DEFAULT 0;
+                ALTER TABLE connection ADD COLUMN sound INTEGER NOT NULL DEFAULT 1;
+                ALTER TABLE connection ADD COLUMN environment TEXT;
+                ALTER TABLE connection ADD COLUMN notes TEXT NOT NULL DEFAULT '';
+                ALTER TABLE defaults ADD COLUMN sign_in TEXT NOT NULL DEFAULT 'password';
+                ALTER TABLE defaults ADD COLUMN environment TEXT NOT NULL DEFAULT 'none';
+                ALTER TABLE defaults ADD COLUMN notes TEXT NOT NULL DEFAULT '';",
+            )?;
+        }
         tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         tx.commit()?;
         Ok(Self { db })
@@ -148,11 +189,18 @@ impl Storage {
             c.share_clipboard,
             c.login,
             c.gateway,
-            c.mac
+            c.mac,
+            c.admin,
+            c.sign_in.map(SignIn::name),
+            c.share_printers,
+            c.share_smart_cards,
+            c.sound,
+            c.environment.map(Environment::name),
+            c.notes
         ];
         let Some(id) = c.id else {
             self.db.execute(
-                "INSERT INTO connection VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21)",
+                "INSERT INTO connection VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28)",
                 values,
             )?;
             return Ok(self.db.last_insert_rowid());
@@ -161,7 +209,8 @@ impl Storage {
             "UPDATE connection SET name=?2, host=?3, port=?4, username=?5, domain=?6, grp=?7,
              tags=?8, favourite=?9, width=?10, height=?11, fullscreen=?12, require_nla=?13,
              share_drives=?14, kind=?15, key_file=?16, serial=?17, clipboard=?18, login=?19,
-             gateway=?20, mac=?21 WHERE id=?1",
+             gateway=?20, mac=?21, admin=?22, sign_in=?23, share_printers=?24, share_smart_cards=?25,
+             sound=?26, environment=?27, notes=?28 WHERE id=?1",
             values,
         )?;
         if changed == 0 {
@@ -234,9 +283,10 @@ impl Storage {
     }
 
     pub fn defaults(&self) -> Result<Vec<Defaults>, StorageError> {
-        let mut query = self
-            .db
-            .prepare("SELECT grp, login, gateway, jump_host, share_clipboard FROM defaults")?;
+        let mut query = self.db.prepare(
+            "SELECT grp, login, gateway, jump_host, share_clipboard, sign_in, environment, notes
+             FROM defaults",
+        )?;
         let defaults = query.query_map([], |r| {
             Ok(Defaults {
                 group: r.get(0)?,
@@ -244,6 +294,9 @@ impl Storage {
                 gateway: r.get(2)?,
                 jump_host: r.get(3)?,
                 share_clipboard: r.get(4)?,
+                sign_in: SignIn::from_name(r.get_ref(5)?.as_str()?).unwrap_or_default(),
+                environment: Environment::from_name(r.get_ref(6)?.as_str()?).unwrap_or_default(),
+                notes: r.get(7)?,
             })
         })?;
         Ok(defaults.collect::<Result<_, _>>()?)
@@ -261,8 +314,17 @@ impl Storage {
                 .execute("DELETE FROM defaults WHERE grp=?1", [d.group])?;
         } else {
             self.db.execute(
-                "INSERT OR REPLACE INTO defaults VALUES (?1,?2,?3,?4,?5)",
-                params![d.group, d.login, d.gateway, d.jump_host, d.share_clipboard],
+                "INSERT OR REPLACE INTO defaults VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
+                params![
+                    d.group,
+                    d.login,
+                    d.gateway,
+                    d.jump_host,
+                    d.share_clipboard,
+                    d.sign_in.name(),
+                    d.environment.name(),
+                    d.notes
+                ],
             )?;
         }
         Ok(())
@@ -331,6 +393,7 @@ impl Storage {
         let mut query = self.db.prepare(
             "SELECT id, name, host, port, username, domain, grp, tags, favourite, width, height,
              fullscreen, require_nla, share_drives, clipboard, kind, key_file, serial, login, gateway, mac,
+             admin, sign_in, share_printers, share_smart_cards, sound, environment, notes,
              (SELECT max(used_at) FROM usage WHERE connection_id = id) FROM connection",
         )?;
         let mut all = query
@@ -356,7 +419,15 @@ impl Storage {
                     login: r.get(18)?,
                     gateway: r.get(19)?,
                     mac: r.get(20)?,
-                    last_used: r.get(21)?,
+                    admin: r.get(21)?,
+                    sign_in: (r.get_ref(22)?.as_str_or_null()?).and_then(SignIn::from_name),
+                    share_printers: r.get(23)?,
+                    share_smart_cards: r.get(24)?,
+                    sound: r.get(25)?,
+                    environment: (r.get_ref(26)?.as_str_or_null()?)
+                        .and_then(Environment::from_name),
+                    notes: r.get(27)?,
+                    last_used: r.get(28)?,
                 })
             })?
             .collect::<Result<Vec<_>, _>>()?;
@@ -444,12 +515,24 @@ mod tests {
                 flow: 3,
             },
             mac: "00:1B:21:3C:4D:5E".into(),
+            admin: true,
+            sign_in: None,
+            share_printers: true,
+            share_smart_cards: true,
+            sound: true,
+            environment: Some(Environment::Production),
+            notes: "first\nsecond".into(),
             last_used: None,
         };
         c.id = Some(s.save(c.clone()).unwrap());
         assert_eq!(s.ranked(NOW).unwrap(), [c.clone()]);
         c.host = "10.0.0.6".into();
         c.resolution = None;
+        c.kind = Kind::Rdp;
+        c.sign_in = Some(SignIn::CredentialGuard);
+        s.save(c.clone()).unwrap();
+        assert_eq!(s.ranked(NOW).unwrap(), [c.clone()]);
+        c.sign_in = None;
         for kind in [
             Kind::Rdp,
             Kind::Telnet,
@@ -555,8 +638,51 @@ mod tests {
         assert!(old.kind == Kind::Rdp && old.key_file.is_empty());
         assert_eq!(old.serial, Serial::default());
         assert!(old.require_nla && !old.fullscreen && !old.share_drives);
+        assert!(old.sound && !old.share_printers && old.sign_in.is_none());
         assert_eq!((old.share_clipboard, old.login), (None, None));
         assert_eq!((all[1].login, &all[1].gateway), (Some(0), &None));
+    }
+
+    #[test]
+    fn an_upgrade_leaves_a_copy_that_the_old_version_can_open() {
+        let folder = std::env::temp_dir().join(format!("nexdesk-copy-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("nexdesk.db");
+        let id = Storage::open(&path).unwrap().save(named("a")).unwrap();
+        let old = Db::open(&path).unwrap();
+        old.execute_batch(
+            "ALTER TABLE connection DROP COLUMN admin; ALTER TABLE connection DROP COLUMN sign_in;
+             ALTER TABLE connection DROP COLUMN share_printers;
+             ALTER TABLE connection DROP COLUMN share_smart_cards;
+             ALTER TABLE connection DROP COLUMN sound;
+             ALTER TABLE connection DROP COLUMN environment;
+             ALTER TABLE connection DROP COLUMN notes; ALTER TABLE defaults DROP COLUMN sign_in;
+             ALTER TABLE defaults DROP COLUMN environment; ALTER TABLE defaults DROP COLUMN notes;
+             PRAGMA user_version = 8;",
+        )
+        .unwrap();
+        drop(old);
+        // The second time as if the user went back and upgraded again.
+        for _ in 0..2 {
+            assert_eq!(
+                Storage::open(&path).unwrap().ranked(NOW).unwrap()[0].id,
+                Some(id)
+            );
+            let copy = folder.join("nexdesk-before-v8.db");
+            assert!(is_copy("nexdesk-before-v8.db") && !is_copy("nexdesk.db"));
+            let db = Db::open(&copy).unwrap();
+            let found: (i64, i64) = db
+                .query_row(
+                    "SELECT user_version, (SELECT count(*) FROM connection) FROM pragma_user_version",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .unwrap();
+            assert_eq!(found, (8, 1));
+            drop(db);
+            std::fs::copy(&copy, &path).unwrap();
+        }
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]
@@ -571,6 +697,9 @@ mod tests {
             group: "Prod".into(),
             login: Some(id),
             gateway: "gw".into(),
+            sign_in: SignIn::RestrictedAdmin,
+            environment: Environment::Test,
+            notes: "a\nb".into(),
             ..Default::default()
         };
         s.save_defaults(defaults.clone()).unwrap();

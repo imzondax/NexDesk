@@ -997,3 +997,144 @@ msgstr "MAC-adresse"
 
 msgid "Vendor"
 msgstr "Produsent"
+
+msgid "PROD"
+msgstr "PROD"
+
+msgid "TEST"
+msgstr "TEST"
+
+msgid "Test"
+msgstr "Test"
+
+msgid "Production"
+msgstr "Produksjon"
+
+msgid "Windows: my own login, smart card or PIN"
+msgstr "Windows: min egen pålogging, smartkort eller PIN"
+
+msgid "Restricted Admin: the server gets no password"
+msgstr "Restricted Admin: serveren får ikke passordet"
+
+msgid "Remote Credential Guard: my own login, and the server gets no password"
+msgstr "Remote Credential Guard: min egen pålogging, og serveren får ikke passordet"
+
+msgid "Windows uses the login of this computer when a policy allows it, and asks otherwise. NexDesk sees no password."
+msgstr "Windows bruker påloggingen på denne datamaskinen når en policy tillater det, og spør ellers. NexDesk ser ikke passordet."
+
+msgid "You must be an administrator on the server. From there, the server reaches others as itself and not as you."
+msgstr "Du må være administrator på serveren. Derfra når serveren andre som seg selv, og ikke som deg."
+
+msgid "Needs Kerberos: the server and this computer in a domain, and the server’s name instead of an IP address. Does not work through an RD Gateway or a jump host."
+msgstr "Krever Kerberos: serveren og denne datamaskinen i et domene, og serverens navn i stedet for en IP-adresse. Virker ikke gjennom en RD Gateway eller en mellomvert."
+
+msgid "NexDesk sends the user name and password to the server."
+msgstr "NexDesk sender brukernavnet og passordet til serveren."
+
+msgid "Remote Credential Guard does not work through an RD Gateway or a jump host. Choose another way to sign in."
+msgstr "Remote Credential Guard virker ikke gjennom en RD Gateway eller en mellomvert. Velg en annen måte å logge på."
+
+msgid "Way to sign in"
+msgstr "Måte å logge på"
+
+msgid "Way to sign in to remote desktops"
+msgstr "Måte å logge på eksterne skrivebord"
+
+msgid "Environment"
+msgstr "Miljø"
+
+msgid "Notes"
+msgstr "Notater"
+
+msgid "Administrative session"
+msgstr "Administrativ økt"
+
+msgid "Opens also when the server has no free session. You must be an administrator."
+msgstr "Åpnes også når serveren ikke har noen ledig økt. Du må være administrator."
+
+msgid "Share printers"
+msgstr "Del skrivere"
+
+msgid "Share smart cards"
+msgstr "Del smartkort"
+
+msgid "Programs on the server can use the card in this computer."
+msgstr "Programmer på serveren kan bruke kortet i denne datamaskinen."
+
+msgid "Play sound on this computer"
+msgstr "Spill av lyd på denne datamaskinen"
+
+msgid "Connect all ({})"
+msgstr "Koble til alle ({})"
+
+msgid "The session on {} ended"
+msgstr "Økten på {} ble avsluttet"
+
+msgid "In production: {}"
+msgstr "I produksjon: {}"
+
+msgid "For an SSH jump host, write ssh:// first, such as ssh://ola@jump. NexDesk signs in there as the SSH connection you have saved for it."
+msgstr "For en SSH-mellomvert skriver du ssh:// først, for eksempel ssh://ola@jump. NexDesk logger på der som SSH-tilkoblingen du har lagret for den."
+
+msgid "RD Gateway or SSH jump host"
+msgstr "RD Gateway eller SSH-mellomvert"
+
+msgid "RD Gateway or SSH jump host for remote desktops"
+msgstr "RD Gateway eller SSH-mellomvert for eksterne skrivebord"
+
+msgid "Not possible through a gateway or jump host. Open the remote desktop instead."
+msgstr "Ikke mulig gjennom en gateway eller mellomvert. Åpne det eksterne skrivebordet i stedet."
+
+msgid "The server is off on its way through the restart. NexDesk tells when it answers again."
+msgstr "Serveren er av mens den starter på nytt. NexDesk sier fra når den svarer igjen."
+
+msgid "The server has restarted and answers again"
+msgstr "Serveren har startet på nytt og svarer igjen"
+
+msgid "The server still answers after 45 minutes, so it has not restarted."
+msgstr "Serveren svarer fortsatt etter 45 minutter, så den har ikke startet på nytt."
+
+msgid "The server went down, but has not answered again after 45 minutes."
+msgstr "Serveren gikk ned, men har ikke svart igjen etter 45 minutter."
+
+msgid "The name leads to {}"
+msgstr "Navnet fører til {}"
+
+msgid "No server has this name. Check the spelling, and that the VPN is on if the server needs it."
+msgstr "Ingen server har dette navnet. Sjekk skrivemåten, og at VPN er på hvis serveren trenger det."
+
+msgid "The port is open"
+msgstr "Porten er åpen"
+
+msgid "The computer is on, but nothing answers on the port. Check the port and that the service runs."
+msgstr "Maskinen er på, men ingenting svarer på porten. Sjekk porten og at tjenesten kjører."
+
+msgid "No answer. The server is off, or a firewall stops the connection."
+msgstr "Ikke noe svar. Serveren er av, eller en brannmur stopper tilkoblingen."
+
+msgid "This computer has no way to that network. Check the network and the VPN."
+msgstr "Denne maskinen har ingen vei til det nettverket. Sjekk nettverket og VPN."
+
+msgid "A remote desktop answers, with Network Level Authentication"
+msgstr "Et eksternt skrivebord svarer, med Network Level Authentication"
+
+msgid "A remote desktop answers, but without Network Level Authentication"
+msgstr "Et eksternt skrivebord svarer, men uten Network Level Authentication"
+
+msgid "An SSH server answers: {}"
+msgstr "En SSH-server svarer: {}"
+
+msgid "Something else than expected answers on the port. Check the port."
+msgstr "Noe annet enn ventet svarer på porten. Sjekk porten."
+
+msgid "The way there works, so the problem is the login, the certificate or the server itself."
+msgstr "Veien dit virker, så problemet er påloggingen, sertifikatet eller selve serveren."
+
+msgid "Find the problem"
+msgstr "Finn problemet"
+
+msgid "Connection history"
+msgstr "Tilkoblingshistorikk"
+
+msgid "When you connected, to what, as whom and how it ended, in connections.csv on this computer. Without passwords."
+msgstr "Når du koblet til, til hva, som hvem og hvordan det endte, i connections.csv på denne maskinen. Uten passord."

@@ -75,6 +75,13 @@ fn parts(name: &str, hits: &[usize]) -> Vec<Part> {
     parts.into_iter().map(part).collect()
 }
 
+/// Whether the group or a tag has the query in it. Not letter by letter, which would find too much.
+fn in_words(query: &str, c: &Connection) -> bool {
+    let query = query.trim().to_lowercase();
+    let mut words = std::iter::once(&c.group).chain(&c.tags);
+    words.any(|w| w.to_lowercase().contains(&query))
+}
+
 /// Open sessions in tab order, then the other connections by rank.
 fn choices(query: &str) -> Vec<Choice> {
     STATE.with_borrow(|state| {
@@ -90,7 +97,8 @@ fn choices(query: &str) -> Vec<Choice> {
         let choice = |(tab, connection): (Option<usize>, Option<&Connection>)| {
             let connection = connection?;
             let hits = fuzzy(query, &connection.name)
-                .or_else(|| fuzzy(query, &connection.host).map(|_| Vec::new()))?;
+                .or_else(|| fuzzy(query, &connection.host).map(|_| Vec::new()))
+                .or_else(|| in_words(query, connection).then(Vec::new))?;
             let id = connection.id? as i32;
             let first = last_section.replace(tab.is_some()) != Some(tab.is_some());
             // The first one has the heading of its section above it.
@@ -216,6 +224,7 @@ pub fn show_bar(main: &MainWindow) {
     let current = main.global::<App>().get_current();
     bar.set_name(current.name);
     bar.set_status(current.status);
+    bar.set_environment(current.environment);
     if !bar.window().is_visible() && bar.show().is_ok() {
         settle(bar, false, |main, _| place_bar(main));
     }

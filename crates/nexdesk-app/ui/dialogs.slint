@@ -1,7 +1,7 @@
 // NexDesk, ZNDX Software
 import { AboutSlint } from "std-widgets.slint";
 import { Tokens, Icons } from "tokens.slint";
-import { Button, CompanyLogo, Dialog, DialogFooter, Field, Heading, Icon, Label, Logo, Look, Note, Page, Segments, Select, Switch } from "controls.slint";
+import { Area, Button, CompanyLogo, Dialog, DialogFooter, Field, Heading, Icon, Label, Logo, Look, Note, Page, Segments, Select, Switch, SwitchRow } from "controls.slint";
 import { App, GroupForm, Kind, Popup, Problem, Unreadable, Update } from "app.slint";
 
 export component Editor inherits Dialog {
@@ -16,6 +16,10 @@ export component Editor inherits Dialog {
     property <[string]> logins: App.login-choices(App.form.group);
     // Not a shared login.
     property <bool> own: !(rdp || ssh) || App.form.login == 0 || (App.form.login == 1 && group.login-name == "");
+    // How Windows or NexDesk signs in, as the place in the list of choices.
+    property <int> way: !rdp ? 0 : App.form.sign-in == 0 ? group.sign-in : App.form.sign-in - 1;
+    // Remote Credential Guard always uses the login of the Windows user.
+    property <bool> guard: way == 3;
     property <string> group-gateway: rdp ? group.gateway : ssh ? group.jump-host : "";
     dialog-width: 600px;
     dismissed => { App.popup = Popup.none; }
@@ -82,14 +86,24 @@ export component Editor inherits Dialog {
                     problem: App.problem == Problem.port ? @tr("The port must be 1 to 65535.") : "";
                 }
             }
+            if root.rdp: VerticalLayout {
+                spacing: 8px;
+                Select {
+                    label: @tr("Way to sign in");
+                    text: self.choices[App.form.sign-in];
+                    choices: [App.as-group(App.sign-ins[root.group.sign-in]), App.sign-ins[0], App.sign-ins[1], App.sign-ins[2], App.sign-ins[3]];
+                    picked(i) => { App.form.sign-in = i; }
+                }
+                Note { text: App.sign-in-note(root.way); }
+            }
             // Nothing to choose until there is a shared login.
-            if (root.rdp || root.ssh) && root.logins.length > 2: Select {
+            if (root.rdp || root.ssh) && !root.guard && root.logins.length > 2: Select {
                 label: @tr("Login");
                 text: root.logins[root.own ? 0 : App.form.login];
                 choices: root.logins;
                 picked(i) => { App.form.login = i; }
             }
-            if root.own && (root.rdp || root.ssh || root.kind == Kind.rlogin): HorizontalLayout {
+            if root.own && !root.guard && (root.rdp || root.ssh || root.kind == Kind.rlogin): HorizontalLayout {
                 spacing: 16px;
                 Field {
                     label: @tr("Username");
@@ -197,7 +211,7 @@ export component Editor inherits Dialog {
                 Field { label: @tr("Password"); text <=> App.password; input-type: password; }
                 Note { text: @tr("Saved in Windows Credential Manager on this computer. Leave it empty to be asked when you connect."); }
             }
-            if root.own && (root.rdp || App.password-saved): Rectangle {
+            if root.own && ((root.rdp && (root.way == 0 || root.way == 2)) || App.password-saved): Rectangle {
                 border-radius: Tokens.card;
                 border-width: 1px;
                 border-color: Tokens.edge;
@@ -241,13 +255,14 @@ export component Editor inherits Dialog {
             if (root.rdp || root.ssh) && !(App.form.direct && root.group-gateway != ""): VerticalLayout {
                 spacing: 8px;
                 Field {
-                    label: root.rdp ? @tr("RD Gateway") : @tr("Jump host");
+                    label: root.rdp ? @tr("RD Gateway or SSH jump host") : @tr("Jump host");
                     text <=> App.form.gateway;
                     mono: true;
                     placeholder: root.group-gateway == "" ? @tr("None") : root.group-gateway;
                     problem: App.problem == Problem.gateway ? App.gateway-problem-text() : "";
                 }
                 Note { text: App.gateway-text(); }
+                if root.rdp: Note { text: App.ssh-gateway-text(); }
             }
             if root.rdp || root.ssh: VerticalLayout {
                 spacing: 8px;
@@ -286,6 +301,18 @@ export component Editor inherits Dialog {
                     }
                 }
             }
+            Select {
+                label: @tr("Environment");
+                text: self.choices[App.form.environment];
+                choices: [App.as-group(App.environments[root.group.environment]), App.environments[0], App.environments[1], App.environments[2]];
+                picked(i) => { App.form.environment = i; }
+            }
+            Area { label: @tr("Notes"); text <=> App.form.notes; }
+            if root.rdp: SwitchRow {
+                label: @tr("Administrative session");
+                note: @tr("Opens also when the server has no free session. You must be an administrator.");
+                checked <=> App.form.admin;
+            }
             if root.rdp: HorizontalLayout {
                 spacing: 12px;
                 VerticalLayout {
@@ -314,6 +341,13 @@ export component Editor inherits Dialog {
                     Switch { label: @tr("Share this computer's drives"); checked <=> App.form.share-drives; }
                 }
             }
+            if root.rdp: SwitchRow { label: @tr("Share printers"); checked <=> App.form.share-printers; }
+            if root.rdp: SwitchRow {
+                label: @tr("Share smart cards");
+                note: @tr("Programs on the server can use the card in this computer.");
+                checked <=> App.form.share-smart-cards;
+            }
+            if root.rdp: SwitchRow { label: @tr("Play sound on this computer"); checked <=> App.form.sound; }
             if root.rdp: HorizontalLayout {
                 spacing: 12px;
                 VerticalLayout {
@@ -348,7 +382,11 @@ export component GroupDefaults inherits Dialog {
     dialog-width: 540px;
     dismissed => { App.popup = Popup.none; }
     init => { gateway.focus(); }
-    VerticalLayout {
+    page := Page {
+        preferred-height: content.preferred-height;
+    content := VerticalLayout {
+        width: page.visible-width;
+        alignment: start;
         padding: 24px;
         spacing: 18px;
         VerticalLayout {
@@ -363,13 +401,30 @@ export component GroupDefaults inherits Dialog {
             picked(i) => { App.group-form.login = i; }
         }
         if App.logins.length == 0: Note { text: @tr("To choose a login here, first add a shared login in Settings."); }
+        VerticalLayout {
+            spacing: 8px;
+            Select {
+                label: @tr("Way to sign in to remote desktops");
+                text: self.choices[App.group-form.sign-in];
+                choices: App.sign-ins;
+                picked(i) => { App.group-form.sign-in = i; }
+            }
+            Note { text: App.sign-in-note(App.group-form.sign-in); }
+        }
+        Select {
+            label: @tr("Environment");
+            text: self.choices[App.group-form.environment];
+            choices: App.environments;
+            picked(i) => { App.group-form.environment = i; }
+        }
         gateway := Field {
-            label: @tr("RD Gateway for remote desktops");
+            label: @tr("RD Gateway or SSH jump host for remote desktops");
             text <=> App.group-form.gateway;
             mono: true;
             placeholder: @tr("None");
             problem: App.problem == Problem.gateway ? App.gateway-problem-text() : "";
         }
+        Note { text: App.ssh-gateway-text(); }
         VerticalLayout {
             spacing: 8px;
             Field {
@@ -393,6 +448,8 @@ export component GroupDefaults inherits Dialog {
                 Switch { label: @tr("Share the clipboard"); checked <=> App.group-form.share-clipboard; }
             }
         }
+        Area { label: @tr("Notes"); text <=> App.group-form.notes; }
+    }
     }
     DialogFooter {
         Rectangle { horizontal-stretch: 1; }

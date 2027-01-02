@@ -4,6 +4,7 @@ use nexdesk_core::{Connection, Defaults, Imported, Login, Storage, StorageError}
 use nexdesk_credentials::{Credential, CredentialError, CredentialStore, WindowsStore};
 use std::collections::{BTreeSet, HashMap};
 use std::fs::{File, OpenOptions};
+use std::io::Write;
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -73,6 +74,28 @@ pub fn log_file(name: &str) -> Result<File, StorageError> {
     Ok(options.append(true).create(true).open(folder.join(name))?)
 }
 
+/// Adds a line to the history of connections, which has no passwords and is never changed.
+pub fn record(event: &str, connection: &str, detail: &str) -> Result<(), StorageError> {
+    let folder = log_folder()?;
+    std::fs::create_dir_all(&folder)?;
+    let mut options = OpenOptions::new();
+    let mut file = (options.append(true).create(true)).open(folder.join("connections.csv"))?;
+    let heading = match file.metadata()?.len() {
+        // The mark makes Excel read it as UTF-8.
+        0 => "\u{feff}time,event,name,address,type,username,through,detail\r\n",
+        _ => "",
+    };
+    // Windows explains some errors over many lines.
+    let detail: Vec<&str> = detail.split_whitespace().collect();
+    let (time, detail) = (
+        crate::when::stamp(now()),
+        nexdesk_core::cell(&detail.join(" ")),
+    );
+    // In one piece, so that two lines never mix.
+    file.write_all(format!("{heading}{time},{event},{connection},{detail}\r\n").as_bytes())?;
+    Ok(())
+}
+
 /// Without what Windows does not allow in the name of a file.
 pub fn file_name(name: &str) -> String {
     let refused = |c: char| c.is_control() || r#"\/:*?"<>|"#.contains(c);
@@ -102,7 +125,14 @@ pub fn remove_data() -> Result<(), WorkerError> {
         "known_hosts",
         "known_hosts.old",
     ];
-    for file in names.map(|name| database.with_file_name(name)) {
+    let folder = database.parent().and_then(|f| std::fs::read_dir(f).ok());
+    let copies = (folder.into_iter().flatten().flatten()).map(|entry| entry.path());
+    let copies = copies.filter(|path| {
+        let name = path.file_name().unwrap_or_default();
+        nexdesk_core::is_copy(&name.to_string_lossy())
+    });
+    let names = names.map(|name| database.with_file_name(name));
+    for file in names.into_iter().chain(copies) {
         match std::fs::remove_file(file) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
                 return Err(StorageError::from(e).into());

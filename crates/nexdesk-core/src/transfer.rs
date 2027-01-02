@@ -1,7 +1,7 @@
 // NexDesk, ZNDX Software
 //! Connections from and to files: NexDesk's own CSV, .rdp files and mRemoteNG's confCons.xml.
 //! Passwords are neither read nor written.
-use crate::model::{Connection, Defaults, Gateway, Kind, Login, parse_tags};
+use crate::model::{Connection, Defaults, Environment, Gateway, Kind, Login, SignIn, parse_tags};
 use crate::storage::{parse_serial, serial_text};
 use std::collections::HashMap;
 use thiserror::Error;
@@ -24,7 +24,7 @@ pub enum ImportError {
     Unknown,
 }
 
-const COLUMNS: [&str; 19] = [
+const COLUMNS: [&str; 26] = [
     "kind",
     "name",
     "host",
@@ -44,6 +44,13 @@ const COLUMNS: [&str; 19] = [
     "key_file",
     "serial",
     "mac",
+    "admin",
+    "sign_in",
+    "printers",
+    "smart_cards",
+    "sound",
+    "environment",
+    "notes",
 ];
 /// What the columns are called in files from other programs.
 const ALIASES: [(&str, &str); 6] = [
@@ -182,6 +189,11 @@ fn rdp(name: &str, text: &str, require_nla: bool) -> Result<Imported, ImportErro
         require_nla,
         share_drives: !get("drivestoredirect").is_empty(),
         share_clipboard: (get("redirectclipboard") == "0").then_some(false),
+        admin: get("administrative session") == "1",
+        // Only what the file asks for. mstsc shares both when the file says nothing.
+        share_printers: get("redirectprinters") == "1",
+        share_smart_cards: get("redirectsmartcards") == "1",
+        sound: !matches!(get("audiomode"), "1" | "2"),
         ..Default::default()
     });
     Ok(file)
@@ -209,6 +221,11 @@ pub fn export_rdp(c: &Connection) -> Vec<u8> {
             "drivestoredirect:s:{}",
             if c.share_drives { "*" } else { "" }
         ),
+        format!("administrative session:i:{}", u8::from(c.admin)),
+        format!("redirectprinters:i:{}", u8::from(c.share_printers)),
+        format!("redirectsmartcards:i:{}", u8::from(c.share_smart_cards)),
+        // 0 plays here, and 2 nowhere.
+        format!("audiomode:i:{}", if c.sound { 0 } else { 2 }),
         "enablecredsspsupport:i:1".into(),
         // Warns when the server cannot prove who it is.
         "authentication level:i:2".into(),
@@ -218,7 +235,9 @@ pub fn export_rdp(c: &Connection) -> Vec<u8> {
         lines.push(format!("desktopwidth:i:{width}"));
         lines.push(format!("desktopheight:i:{height}"));
     }
-    if let Some(gateway) = c.gateway.as_deref().and_then(Gateway::parse) {
+    // mstsc knows nothing about SSH.
+    let gateway = c.gateway.as_deref().and_then(Gateway::parse);
+    if let Some(gateway) = gateway.filter(|g| !g.ssh) {
         let port = gateway.port.map_or(String::new(), |p| format!(":{p}"));
         lines.push(format!("gatewayhostname:s:{}{port}", gateway.host));
         // Always through the gateway, with these settings and not those of the computer.
@@ -268,7 +287,8 @@ fn cells(text: &str) -> Vec<Vec<String>> {
 /// Excel would run a cell that begins like this as a formula.
 const FORMULA: [char; 4] = ['=', '+', '-', '@'];
 
-fn cell(text: &str) -> String {
+/// One value for a line of CSV, which Excel never takes for a formula.
+pub fn cell(text: &str) -> String {
     let guard = if text.starts_with(FORMULA) { "'" } else { "" };
     let text = format!("{guard}{text}");
     if text.contains([',', ';', '"', '\n', '\t']) {
@@ -334,6 +354,9 @@ fn csv(text: &str, require_nla: bool) -> Result<Imported, ImportError> {
                     gateway: gateway("gateway").unwrap_or_default(),
                     jump_host: gateway("jump_host").unwrap_or_default(),
                     share_clipboard: yes_or_no(get("clipboard")).unwrap_or(true),
+                    sign_in: SignIn::from_name(get("sign_in")).unwrap_or_default(),
+                    environment: Environment::from_name(get("environment")).unwrap_or_default(),
+                    notes: get("notes").to_owned(),
                 };
                 match defaults.validated() {
                     Ok(defaults) if !defaults.group.is_empty() => file.defaults.push(defaults),
@@ -381,6 +404,13 @@ fn csv(text: &str, require_nla: bool) -> Result<Imported, ImportError> {
             key_file: get("key_file").to_owned(),
             serial: parse_serial(get("serial")),
             mac: get("mac").to_owned(),
+            admin: yes_or_no(get("admin")).unwrap_or(false),
+            sign_in: SignIn::from_name(get("sign_in")),
+            share_printers: yes_or_no(get("printers")).unwrap_or(false),
+            share_smart_cards: yes_or_no(get("smart_cards")).unwrap_or(false),
+            sound: yes_or_no(get("sound")).unwrap_or(true),
+            environment: Environment::from_name(get("environment")),
+            notes: get("notes").to_owned(),
             last_used: None,
         });
     }
@@ -415,6 +445,9 @@ pub fn export_csv(connections: &[Connection], logins: &[Login], defaults: &[Defa
             ("gateway", d.gateway.clone()),
             ("jump_host", d.jump_host.clone()),
             ("clipboard", yes(d.share_clipboard)),
+            ("sign_in", d.sign_in.name().into()),
+            ("environment", d.environment.name().into()),
+            ("notes", d.notes.clone()),
         ]);
     }
     for c in connections {
@@ -450,6 +483,16 @@ pub fn export_csv(connections: &[Connection], logins: &[Login], defaults: &[Defa
             ("key_file", c.key_file.clone()),
             ("serial", serial),
             ("mac", c.mac.clone()),
+            ("admin", yes(c.admin)),
+            ("sign_in", c.sign_in.map_or("", SignIn::name).into()),
+            ("printers", yes(c.share_printers)),
+            ("smart_cards", yes(c.share_smart_cards)),
+            ("sound", yes(c.sound)),
+            (
+                "environment",
+                c.environment.map_or("", Environment::name).into(),
+            ),
+            ("notes", c.notes.clone()),
         ]);
     }
     let rows: Vec<String> = rows.iter().map(|row| row.join(",")).collect();
@@ -562,6 +605,16 @@ fn mremoteng(text: &str, require_nla: bool) -> Result<Imported, ImportError> {
                 .eq_ignore_ascii_case("false")
                 .then_some(false),
             gateway,
+            admin: is_on(&get(node, "UseConsoleSession")),
+            sign_in: if is_on(&get(node, "UseRCG")) {
+                Some(SignIn::CredentialGuard)
+            } else {
+                is_on(&get(node, "UseRestrictedAdmin")).then_some(SignIn::RestrictedAdmin)
+            },
+            share_printers: is_on(&get(node, "RedirectPrinters")),
+            share_smart_cards: is_on(&get(node, "RedirectSmartCards")),
+            sound: get(node, "RedirectSound") == "BringToThisComputer",
+            notes: get(node, "Descr"),
             ..Default::default()
         });
     }
@@ -589,6 +642,9 @@ mod tests {
                 login: Some(-1),
                 gateway: Some(String::new()),
                 share_clipboard: Some(true),
+                sign_in: Some(SignIn::Windows),
+                environment: Some(Environment::None),
+                notes: "first, \"a\"\n-second".into(),
                 resolution: Some((1280, 720)),
                 favourite: true,
                 ..c.clone()
@@ -602,6 +658,10 @@ mod tests {
                 require_nla: false,
                 share_drives: true,
                 share_clipboard: Some(false),
+                admin: true,
+                share_printers: true,
+                share_smart_cards: true,
+                sound: false,
                 ..c.clone()
             },
             Connection {
@@ -641,6 +701,9 @@ mod tests {
             gateway: "gw:8443".into(),
             jump_host: "jump".into(),
             share_clipboard: false,
+            sign_in: SignIn::RestrictedAdmin,
+            environment: Environment::Production,
+            notes: "call the customer\nfirst".into(),
         }];
         let text = export_csv(&example(), &logins, &defaults);
         assert!(text.contains("\"'=cmd|"), "a formula must not run");
@@ -708,7 +771,7 @@ mod tests {
 <mrng:Connections xmlns:mrng="http://mremoteng.org" Name="Connections" FullFileEncryption="false" ConfVersion="2.7">
   <Node Name="Prod" Type="Container" Username="admin" Domain="CORP" Protocol="RDP" Port="3389" RDGatewayUsageMethod="Always" RDGatewayHostname="gw.corp" RDGatewayUseConnectionCredentials="Yes">
     <Node Name="Oslo" Type="Container" Username="no" InheritUsername="true">
-      <Node Name="DC01" Type="Connection" Hostname="dc01" Protocol="RDP" Port="3389" Username="" Password="secret" Domain="X" InheritUsername="true" InheritDomain="false" Resolution="Res1920x1080" RedirectDiskDrives="false" RedirectClipboard="False" />
+      <Node Name="DC01" Type="Connection" Hostname="dc01" Protocol="RDP" Port="3389" Username="" Password="secret" Domain="X" InheritUsername="true" InheritDomain="false" Resolution="Res1920x1080" RedirectDiskDrives="false" RedirectClipboard="False" UseConsoleSession="True" RedirectPrinters="true" RedirectSound="BringToThisComputer" UseRCG="true" Descr="Rack 4" />
     </Node>
     <Node Name="APP" Type="Connection" Hostname="app" Protocol="RDP" Port="3390" InheritUsername="true" InheritDomain="true" InheritRDGatewayUsageMethod="true" InheritRDGatewayHostname="true" InheritRDGatewayUseConnectionCredentials="true" Resolution="Fullscreen" />
   </Node>
@@ -730,6 +793,11 @@ mod tests {
             ("X", Some((1920, 1080)))
         );
         assert_eq!((dc.share_clipboard, &dc.gateway), (Some(false), &None));
+        assert!(dc.admin && dc.share_printers && dc.sound && !dc.share_smart_cards);
+        assert_eq!(
+            (dc.sign_in, dc.notes.as_str()),
+            (Some(SignIn::CredentialGuard), "Rack 4")
+        );
         assert_eq!((app.domain.as_str(), app.fullscreen), ("CORP", true));
         assert_eq!(app.gateway.as_deref(), Some("gw.corp"));
         assert_eq!((jump.kind, &jump.gateway), (Kind::Ssh, &None));

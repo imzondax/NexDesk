@@ -4,7 +4,7 @@ use crate::sessions::{self, gateway_login, sign_in, sign_in_gateway, sign_in_tex
 use crate::ui::{App, Care, Item, Job, MainWindow, Plan, Popup, Server, Upkeep};
 use crate::worker::{self, Command, Reply};
 use crate::{STATE, State, handle, host, matches, reach, send, shown_kind, with_window};
-use nexdesk_core::{Connection, Gateway, Kind, mac_text, parse_mac};
+use nexdesk_core::{Connection, Environment, Gateway, Kind, mac_text, parse_mac};
 use nexdesk_credentials::{Credential, CredentialStore, WindowsStore};
 use nexdesk_rdp::{Done, Progress, REMOTING, SshTarget, Task, Trouble};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
@@ -16,6 +16,8 @@ use zeroize::Zeroizing;
 
 /// Each Windows server takes a PowerShell of its own, with about 80 MB.
 const AT_ONCE: usize = 8;
+/// Windows can install updates for a long time on the way down and up.
+const RESTART_PATIENCE: Duration = Duration::from_mins(45);
 const WAKE_PATIENCE: Duration = Duration::from_mins(5);
 
 pub fn is_possible(c: &Connection) -> bool {
@@ -151,6 +153,8 @@ pub fn plan(window: &MainWindow, job: Job) {
             })
             .into(),
             no_mac: names(&|c| c.mac.is_empty()).into(),
+            production: names(&|c| s.resolved(c).environment == Some(Environment::Production))
+                .into(),
         };
         s.planned = ids;
         plan
@@ -467,7 +471,21 @@ fn finished(work: &Work, task: Task, result: &Result<Done, Trouble>, turn: &Turn
                 ..plain(Care::Checked)
             }
         }
-        Ok(Done::Sent) if task == Task::Restart => plain(Care::RestartSent),
+        Ok(Done::Sent) if task == Task::Restart => {
+            // This computer cannot see what is behind a jump host.
+            if work.gateway.is_none() {
+                let server = (work.connection.host.clone(), work.connection.port);
+                std::thread::spawn(move || {
+                    let end = Instant::now() + RESTART_PATIENCE;
+                    let go_on = || {
+                        std::thread::sleep(Duration::from_secs(2));
+                        Instant::now() < end
+                    };
+                    follow_restart(|| reach::answers(&server), go_on, |care| follow(id, care));
+                });
+            }
+            plain(Care::RestartSent)
+        }
         Ok(Done::Sent) => plain(Care::ShutDownSent),
         Err(trouble) => {
             if let Trouble::Refused { gateway, .. } = trouble {
@@ -477,6 +495,39 @@ fn finished(work: &Work, task: Task, result: &Result<Done, Trouble>, turn: &Turn
         }
     };
     tell(id, upkeep);
+}
+
+/// Waits until the server has gone down and answers again.
+fn follow_restart(answers: impl Fn() -> bool, go_on: impl Fn() -> bool, tell: impl Fn(Care)) {
+    let mut missed = 0;
+    while go_on() {
+        match (answers(), missed) {
+            (true, 2..) => return tell(Care::Restarted),
+            // One lost answer is only the network.
+            (true, _) => missed = 0,
+            (false, _) => {
+                missed += 1;
+                if missed == 2 {
+                    tell(Care::Down);
+                }
+            }
+        }
+    }
+    tell(if missed < 2 {
+        Care::NotDown
+    } else {
+        Care::NotBack
+    });
+}
+
+/// Like `tell`, unless the user has started something else on the server meanwhile.
+fn follow(id: i64, care: Care) {
+    let _ = slint::invoke_from_event_loop(move || {
+        let now = STATE.with_borrow(|s| upkeep(s, Some(id)).care);
+        if matches!(now, Care::RestartSent | Care::Down) {
+            with_window(|w| show(w, id, plain(care)));
+        }
+    });
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -633,6 +684,25 @@ mod tests {
             }
         });
         count.into_inner()
+    }
+
+    #[test]
+    fn a_restart_is_done_when_the_server_was_away_and_answers_again() {
+        let told = |answers: &[bool]| {
+            let (next, told) = (AtomicUsize::new(0), Mutex::new(Vec::new()));
+            follow_restart(
+                || answers[next.fetch_add(1, SeqCst)],
+                || next.load(SeqCst) < answers.len(),
+                |care| told.lock().unwrap().push(care),
+            );
+            told.into_inner().unwrap()
+        };
+        assert_eq!(
+            told(&[true, false, false, false, true]),
+            [Care::Down, Care::Restarted]
+        );
+        assert_eq!(told(&[true, false, true, true]), [Care::NotDown]);
+        assert_eq!(told(&[false, false, false]), [Care::Down, Care::NotBack]);
     }
 
     #[test]

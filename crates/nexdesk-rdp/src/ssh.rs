@@ -13,12 +13,18 @@ use std::io::{self, BufRead, BufReader, Read, Write};
 use std::os::windows::io::{AsRawHandle, FromRawHandle};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{ChildStdin, Command};
+use std::process::{Child, ChildStdin, Command, Stdio};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::time::Duration;
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::Storage::FileSystem::{FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_DUPLEX};
+use windows::Win32::System::JobObjects::{
+    AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
+    SetInformationJobObject,
+};
 use windows::Win32::System::Pipes::*;
 use windows::Win32::System::SystemInformation::GetSystemDirectoryW;
 use windows::Win32::System::Threading::CREATE_NO_WINDOW;
@@ -131,27 +137,170 @@ fn run(
             Some(_) if let Some(refused) = not_forwarded(&jump_text) => return Some(refused),
             _ => (text, &hops[0]),
         };
-        let Some((kind, new)) = changed_key(&text) else {
-            return Some(failed(&text, hop));
-        };
-        let name = hop.name.clone();
-        let old = trusted_key(&target.known_hosts, &name, &kind);
-        let new_key = new.clone();
-        let host = name.clone();
-        ask(Question::ChangedKey {
-            host,
-            kind,
-            old,
-            new,
-        })?;
-        let removed = keygen()
-            .args(["-R", &name, "-f"])
-            .arg(&target.known_hosts)
-            .status();
-        if lock(shared).close || !removed.is_ok_and(|s| s.success()) {
-            return Some(failed(&text, hop));
+        match replaced_key(&target, hop, &text, shared, ask) {
+            Replaced::Yes(key) => trusted = Some(key),
+            Replaced::Cancelled => return None,
+            Replaced::No => return Some(failed(&text, hop)),
         }
-        trusted = Some((name, new_key));
+    }
+}
+
+enum Replaced {
+    /// The server and the fingerprint that the user accepts from now on.
+    Yes((String, String)),
+    /// The key was not the problem, or the old one is still there.
+    No,
+    Cancelled,
+}
+
+/// Asks the user about a server that came with another key than the trusted one.
+fn replaced_key(target: &SshTarget, hop: &Hop, log: &str, shared: &Shared, ask: &Ask) -> Replaced {
+    let Some((kind, new)) = changed_key(log) else {
+        return Replaced::No;
+    };
+    let name = hop.name.clone();
+    let question = Question::ChangedKey {
+        host: name.clone(),
+        old: trusted_key(&target.known_hosts, &name, &kind),
+        kind,
+        new: new.clone(),
+    };
+    if ask(question).is_none() {
+        return Replaced::Cancelled;
+    }
+    let removed = keygen()
+        .args(["-R", &name, "-f"])
+        .arg(&target.known_hosts)
+        .status();
+    if lock(shared).close || !removed.is_ok_and(|s| s.success()) {
+        return Replaced::No;
+    }
+    Replaced::Yes((name, new))
+}
+
+/// Windows stops the program when NexDesk ends, also after a crash. Otherwise the port stays open.
+fn end_with_this_process(program: &Child) -> io::Result<()> {
+    static JOB: OnceLock<Option<usize>> = OnceLock::new();
+    let job = *JOB.get_or_init(|| {
+        let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        // SAFETY: the limits are a live local variable of the size given. The handle is never
+        // closed here, because that would stop the programs.
+        unsafe {
+            let job = CreateJobObjectW(None, None).ok()?;
+            let size = size_of_val(&limits) as u32;
+            let limits = (&raw const limits).cast();
+            SetInformationJobObject(job, JobObjectExtendedLimitInformation, limits, size).ok()?;
+            Some(job.0 as usize)
+        }
+    });
+    let job = HANDLE(job.ok_or_else(io::Error::last_os_error)? as *mut _);
+    // SAFETY: both handles are open.
+    Ok(unsafe { AssignProcessToJobObject(job, HANDLE(program.as_raw_handle())) }?)
+}
+
+/// A port on this computer that leads to a server through an SSH jump host. Closes when dropped.
+pub(crate) struct Tunnel {
+    program: Child,
+    log: PathBuf,
+    _questions: Questions,
+}
+
+impl Tunnel {
+    /// Connects to the jump host, and returns when the port is open. The error is `None` when the
+    /// user cancelled. Blocks.
+    pub fn open(
+        mut jump: SshTarget,
+        local: &str,
+        server: (&str, u16),
+        shared: &Shared,
+        ask: &Ask,
+    ) -> Result<(Self, u16), Option<Failure>> {
+        let other = |e: io::Error| {
+            Some(Failure {
+                text: e.to_string(),
+                ..Default::default()
+            })
+        };
+        let Some(ssh) = installed() else {
+            return Err(Some(Failure {
+                no_ssh: true,
+                ..Default::default()
+            }));
+        };
+        let hops = hops(&mut jump);
+        let mut trusted = None;
+        loop {
+            let free = std::net::TcpListener::bind((local, 0)).map_err(other)?;
+            let port = free.local_addr().map_err(other)?.port();
+            drop(free);
+            let log = std::env::temp_dir().join(format!("nexdesk-{}.log", unguessable()));
+            // ssh.exe makes this file when it is signed in and has opened the port.
+            let marker = log.with_extension("in");
+            let questions = questions(&jump, &hops, shared, ask, &trusted).map_err(other)?;
+            let mut program = Command::new(&ssh);
+            program
+                .args(["-N", "-o", "ExitOnForwardFailure=yes", "-L"])
+                .arg(format!("{local}:{port}:[{}]:{}", server.0, server.1))
+                .args(arguments(&ssh, &jump, &log, Some(&marker)))
+                .envs(questions.env.iter().map(|(k, v)| (*k, v)))
+                .creation_flags(CREATE_NO_WINDOW.0)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null());
+            let mut tunnel = Self {
+                program: program.spawn().map_err(other)?,
+                log,
+                _questions: questions,
+            };
+            end_with_this_process(&tunnel.program).map_err(other)?;
+            let ended = loop {
+                if marker.exists() {
+                    break false;
+                }
+                if lock(shared).close {
+                    return Err(None);
+                }
+                if tunnel.program.try_wait().map_err(other)?.is_some() {
+                    break true;
+                }
+                std::thread::sleep(Duration::from_millis(30));
+            };
+            let _ = std::fs::remove_file(&marker);
+            if !ended {
+                return Ok((tunnel, port));
+            }
+            let text = take_log(&tunnel.log);
+            match replaced_key(&jump, &hops[0], &text, shared, ask) {
+                Replaced::Yes(key) => trusted = Some(key),
+                Replaced::Cancelled => return Err(None),
+                Replaced::No => {
+                    return Err(Some(Failure {
+                        gateway: true,
+                        ..failed(&jump, &hops, &text, &hops[0])
+                    }));
+                }
+            }
+        }
+    }
+
+    /// Closes the tunnel, and tells why the jump host could not reach the server, if that happened.
+    pub fn close(mut self) -> Option<Failure> {
+        self.stop();
+        not_forwarded(&take_log(&self.log))
+    }
+
+    fn stop(&mut self) {
+        // Fails when it has already ended.
+        let _ = self.program.kill();
+        let _ = self.program.wait();
+    }
+}
+
+impl Drop for Tunnel {
+    fn drop(&mut self) {
+        self.stop();
+        let _ = std::fs::remove_file(&self.log);
     }
 }
 
@@ -545,6 +694,8 @@ fn failure(log: &str, with_key: bool) -> Failure {
         bad_login,
         wrong_password: false,
         no_password,
+        ended: false,
+        dropped: false,
         unreachable: !signed_in(log) && silent.iter().any(|s| last.ends_with(s)),
         no_ssh: false,
         port: None,
@@ -950,6 +1101,29 @@ mod tests {
         assert!(proxy.ends_with(r#""-W" "[srv]:22" "-p" "2222" "-l" "kari" "--" "jump""#));
         // Only the connection to the server itself tells that the user is signed in.
         assert!(!proxy.contains("LocalCommand"));
+    }
+
+    #[test]
+    fn a_tunnel_tells_that_the_jump_host_does_not_answer() {
+        let folder = std::env::temp_dir().join(format!("nexdesk-tunnel-{}", std::process::id()));
+        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = closed.local_addr().unwrap().port();
+        drop(closed);
+        let jump = SshTarget {
+            host: "127.0.0.1".into(),
+            port,
+            username: "nobody".into(),
+            password: wide("x"),
+            key_file: String::new(),
+            known_hosts: folder.join("known_hosts"),
+            jump: None,
+            log: None,
+        };
+        let ask: Ask = Arc::new(|_| None);
+        let result = Tunnel::open(jump, "127.64.0.1", ("srv", 3389), &Shared::default(), &ask);
+        let _ = std::fs::remove_dir_all(folder);
+        let failure = result.err().unwrap().unwrap();
+        assert!(failure.gateway && failure.unreachable, "{failure:?}");
     }
 
     #[test]

@@ -1,5 +1,5 @@
 // NexDesk, ZNDX Software
-import { Reach, Status } from "controls.slint";
+import { Environment, Reach, Status } from "controls.slint";
 import { Icons, Tokens } from "tokens.slint";
 
 // In the order of the editor.
@@ -17,7 +17,7 @@ export enum Job { none, check, install, restart, shut-down, wake }
 // What is happening to a server, or how the last maintenance ended.
 export enum Care {
     none, waiting, checking, installing, restarting, shutting-down, waking,
-    checked, restart-sent, shut-down-sent, awake, opened,
+    checked, restart-sent, down, restarted, not-down, not-back, shut-down-sent, awake, opened,
     unreachable, asleep, refused, gateway-refused, skipped, not-administrator, not-trusted, no-remoting,
     behind-gateway, new-key, changed-key, no-sudo, subscription, no-apt, no-ssh, no-mac, failed,
 }
@@ -30,6 +30,10 @@ export struct Upkeep {
     percent: int,
     detail: string,
 }
+
+// How far this computer gets towards a server.
+export enum Step { address, no-address, open, refused, silent, no-route, rdp, no-nla, ssh, strange }
+export struct Finding { step: Step, good: bool, detail: string }
 
 export struct FileEntry { name: string, folder: bool }
 
@@ -48,6 +52,7 @@ export struct Plan {
     linux: string,
     maybe-proxmox: string,
     no-mac: string,
+    production: string,
 }
 
 export struct Item {
@@ -62,6 +67,7 @@ export struct Item {
     status: Status,
     reach: Reach,
     upkeep: Upkeep,
+    environment: Environment,
 }
 
 export struct Group { name: string, count: int }
@@ -78,6 +84,10 @@ export struct GroupForm {
     gateway: string,
     jump-host: string,
     share-clipboard: bool,
+    // The place in the list of choices.
+    sign-in: int,
+    environment: int,
+    notes: string,
 }
 
 // What is in the files that the user chose, before anything is saved.
@@ -112,6 +122,10 @@ export struct Session {
     silent-port: int,
     port-problem: PortProblem,
     error: string,
+    // The user was signed in when it ended.
+    ended: bool,
+    environment: Environment,
+    notes: string,
 }
 
 export struct Form {
@@ -149,6 +163,14 @@ export struct Form {
     mac: string,
     // Does not go through the gateway of the group.
     direct: bool,
+    admin: bool,
+    // 0 follows the group, and then the list of choices.
+    sign-in: int,
+    environment: int,
+    share-printers: bool,
+    share-smart-cards: bool,
+    sound: bool,
+    notes: string,
     remember: bool,
 }
 
@@ -173,6 +195,9 @@ export global App {
     in property <[Item]> top;
     in property <[Item]> rows;
     callback filter-changed();
+    // The notes of the group in the filter.
+    in property <string> group-notes;
+    callback open-all();
 
     in property <[Session]> tabs;
     in property <int> tab-index;
@@ -285,6 +310,23 @@ export global App {
     callback go(int);
     callback close-tab(int);
     callback retry();
+    // The connection that NexDesk looks for the problem with, and what it has found.
+    in-out property <int> examined;
+    in property <string> examined-host;
+    in property <[Finding]> findings;
+    callback examine();
+    pure public function finding-text(f: Finding) -> string {
+        return f.step == Step.address ? @tr("The name leads to {}", f.detail)
+            : f.step == Step.no-address ? @tr("No server has this name. Check the spelling, and that the VPN is on if the server needs it.")
+            : f.step == Step.open ? @tr("The port is open")
+            : f.step == Step.refused ? @tr("The computer is on, but nothing answers on the port. Check the port and that the service runs.")
+            : f.step == Step.silent ? @tr("No answer. The server is off, or a firewall stops the connection.")
+            : f.step == Step.no-route ? @tr("This computer has no way to that network. Check the network and the VPN.")
+            : f.step == Step.rdp ? @tr("A remote desktop answers, with Network Level Authentication")
+            : f.step == Step.no-nla ? @tr("A remote desktop answers, but without Network Level Authentication")
+            : f.step == Step.ssh ? @tr("An SSH server answers: {}", f.detail)
+            : @tr("Something else than expected answers on the port. Check the port.");
+    }
     callback ctrl-alt-del();
     callback toggle-full();
     callback open-palette();
@@ -315,7 +357,7 @@ export global App {
     pure public function care-color(u: Upkeep) -> color {
         return u.care == Care.checked ? (u.count > 0 || u.restart ? Tokens.warn : Tokens.good)
             : u.care == Care.awake ? Tokens.good
-            : u.care == Care.none || u.care == Care.waiting || u.care == Care.checking || u.care == Care.installing || u.care == Care.restarting || u.care == Care.shutting-down || u.care == Care.waking || u.care == Care.restart-sent || u.care == Care.shut-down-sent || u.care == Care.opened ? Tokens.text-2
+            : u.care == Care.none || u.care == Care.waiting || u.care == Care.checking || u.care == Care.installing || u.care == Care.restarting || u.care == Care.shutting-down || u.care == Care.waking || u.care == Care.restart-sent || u.care == Care.down || u.care == Care.shut-down-sent || u.care == Care.opened ? Tokens.text-2
             : Tokens.bad;
     }
     // For the list, where only the state of the updates matters.
@@ -334,6 +376,10 @@ export global App {
             : u.care == Care.shutting-down ? @tr("Asking the server to shut down")
             : u.care == Care.waking ? @tr("Waking. NexDesk waits up to 5 minutes for an answer.")
             : u.care == Care.restart-sent ? @tr("The server is restarting")
+            : u.care == Care.down ? @tr("The server is off on its way through the restart. NexDesk tells when it answers again.")
+            : u.care == Care.restarted ? @tr("The server has restarted and answers again")
+            : u.care == Care.not-down ? @tr("The server still answers after 45 minutes, so it has not restarted.")
+            : u.care == Care.not-back ? @tr("The server went down, but has not answered again after 45 minutes.")
             : u.care == Care.shut-down-sent ? @tr("The server is shutting down")
             : u.care == Care.awake ? @tr("The server is on")
             : u.care == Care.opened ? @tr("Start the updates in the remote desktop: Settings, Windows Update")
@@ -348,7 +394,7 @@ export global App {
     pure function care-more(u: Upkeep) -> string {
         return u.care == Care.not-trusted ? @tr("The server cannot prove who it is. With an IP address, or outside a domain, it needs PowerShell remoting over HTTPS (port 5986), or you must add it to “TrustedHosts” on this computer yourself.")
             : u.care == Care.no-remoting ? @tr("The server is on, but PowerShell remoting does not answer (port 5985 or 5986). It is off, or a firewall stops it.")
-            : u.care == Care.behind-gateway ? @tr("Not possible through an RD Gateway. Open the remote desktop instead.")
+            : u.care == Care.behind-gateway ? @tr("Not possible through a gateway or jump host. Open the remote desktop instead.")
             : u.care == Care.new-key ? @tr("You have not approved this server’s key yet. Connect to it once, and then try again.")
             : u.care == Care.changed-key ? @tr("The server’s key has changed. Connect to it to see the old and the new key.")
             : u.care == Care.no-sudo ? @tr("The user must be root or allowed to use sudo with its password. {}", u.detail)
@@ -359,7 +405,18 @@ export global App {
             : u.care == Care.failed ? @tr("It did not work. {}", u.detail) : "";
     }
 
+    out property <[string]> sign-ins: [@tr("Password"), @tr("Windows: my own login, smart card or PIN"), @tr("Restricted Admin: the server gets no password"), @tr("Remote Credential Guard: my own login, and the server gets no password")];
+    out property <[string]> environments: [@tr("None"), @tr("Test"), @tr("Production")];
+    pure public function as-group(choice: string) -> string { return @tr("As the group ({})", choice); }
+    pure public function sign-in-note(choice: int) -> string {
+        return choice == 1 ? @tr("Windows uses the login of this computer when a policy allows it, and asks otherwise. NexDesk sees no password.")
+            : choice == 2 ? @tr("You must be an administrator on the server. From there, the server reaches others as itself and not as you.")
+            : choice == 3 ? @tr("Needs Kerberos: the server and this computer in a domain, and the server’s name instead of an IP address. Does not work through an RD Gateway or a jump host.")
+            : @tr("NexDesk sends the user name and password to the server.");
+    }
+    pure public function guard-gateway-text() -> string { return @tr("Remote Credential Guard does not work through an RD Gateway or a jump host. Choose another way to sign in."); }
     pure public function gateway-text() -> string { return @tr("Optional, as host or host:port. It gets the same user name and password as the server. Write user@host for another user, whose password comes from the shared login with that name, or NexDesk asks."); }
+    pure public function ssh-gateway-text() -> string { return @tr("For an SSH jump host, write ssh:// first, such as ssh://ola@jump. NexDesk signs in there as the SSH connection you have saved for it."); }
     pure public function gateway-problem-text() -> string { return @tr("Write it as host, host:port or user@host."); }
 
     // Text that the Rust code needs in the chosen language.

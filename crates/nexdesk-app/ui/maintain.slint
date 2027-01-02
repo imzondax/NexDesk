@@ -107,6 +107,7 @@ component Confirm inherits VerticalLayout {
                 font-size: 20px;
             }
             if !root.install: Label { text: App.plan.names; font-weight: 600; wrap: word-wrap; overflow: clip; }
+            if App.plan.production != "": Label { text: @tr("In production: {}", App.plan.production); font-weight: 600; color: Tokens.bad; wrap: word-wrap; overflow: clip; }
             if !root.install: Note { text: @tr("Everyone who is signed in is disconnected, and loses what they have not saved."); font-size: 14px; }
             if root.install && App.plan.linux != "": Label { text: App.plan.linux; font-weight: 600; wrap: word-wrap; overflow: clip; }
             if root.install && App.plan.linux != "": Note { text: @tr("NexDesk installs all updates. Services may stop for a moment. The server does not restart by itself, and NexDesk tells if it needs to."); font-size: 14px; }

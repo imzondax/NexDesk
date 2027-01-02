@@ -6,9 +6,9 @@ mod storage;
 mod transfer;
 
 pub use model::{
-    Connection, Defaults, Gateway, InvalidConnection, Kind, Login, Serial, mac_text, parse_mac,
-    parse_tags,
+    Connection, Defaults, Environment, Gateway, InvalidConnection, Kind, Login, Serial, SignIn,
+    mac_text, parse_mac, parse_tags,
 };
 pub use search::fuzzy;
-pub use storage::{Storage, StorageError};
-pub use transfer::{ImportError, Imported, export_csv, export_rdp, parse_file};
+pub use storage::{Storage, StorageError, is_copy};
+pub use transfer::{ImportError, Imported, cell, export_csv, export_rdp, parse_file};

@@ -6,6 +6,9 @@ export enum Status { none, busy, retry, live, bad }
 // Whether a server answers. Only checked for favourites and the most used.
 export enum Reach { unknown, online, offline }
 
+// How careful the user wants to be with a server.
+export enum Environment { none, test, production }
+
 // Where keyboard focus went, so that a scrolling page can follow it.
 global Reveal {
     in-out property <length> x;
@@ -120,6 +123,23 @@ export component Dot inherits Rectangle {
             large-arc: true;
             sweep: true;
         }
+    }
+}
+
+// Tells by word as well as colour where the user is.
+export component Mark inherits Rectangle {
+    in property <Environment> environment;
+    visible: environment != Environment.none;
+    width: self.visible ? word.preferred-width + 12px : 0px;
+    height: 18px;
+    border-radius: 6px;
+    background: environment == Environment.production ? Tokens.production : Tokens.test;
+    word := Text {
+        text: root.environment == Environment.production ? @tr("PROD") : @tr("TEST");
+        color: #ffffff;
+        font-size: 11px;
+        font-weight: 700;
+        vertical-alignment: center;
     }
 }
 
@@ -322,6 +342,43 @@ export component Field inherits VerticalLayout {
     if root.problem != "": Note { text: root.problem; color: Tokens.bad; }
 }
 
+// A field for many lines.
+export component Area inherits VerticalLayout {
+    in property <string> label;
+    in-out property <string> text <=> input.text;
+    forward-focus: input;
+    spacing: 6px;
+    alignment: start;
+    Label { text: root.label; font-size: 13px; font-weight: 600; }
+    Rectangle {
+        height: max(72px, input.preferred-height + 18px);
+        border-radius: Tokens.control;
+        border-width: input.has-focus ? 2px : 1px;
+        border-color: input.has-focus ? Tokens.accent : Tokens.line-strong;
+        background: Tokens.surface;
+        input := TextInput {
+            x: 12px;
+            y: 9px;
+            width: parent.width - 24px;
+            height: parent.height - 18px;
+            single-line: false;
+            wrap: word-wrap;
+            color: Tokens.text;
+            selection-background-color: Tokens.accent;
+            selection-foreground-color: Tokens.on-accent;
+            font-family: Tokens.font;
+            font-size: 14px;
+            accessible-role: text-input;
+            accessible-label: root.label;
+            accessible-value: self.text;
+            accessible-action-set-value(value) => { self.text = value; }
+            changed has-focus => {
+                if (self.has-focus) { Reveal.show(root.absolute-position.x, root.absolute-position.y, root.height); }
+            }
+        }
+    }
+}
+
 // A field with a list to choose from.
 export component Select inherits VerticalLayout {
     in property <string> label;
@@ -461,6 +518,24 @@ export component Switch inherits Press {
         border-radius: 6px;
         background: root.checked ? Tokens.on-accent : Tokens.line-strong;
         animate x { duration: Tokens.quick; }
+    }
+}
+
+// A switch with its name, and what it does, on the left.
+export component SwitchRow inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> note;
+    in-out property <bool> checked <=> button.checked;
+    spacing: 12px;
+    VerticalLayout {
+        horizontal-stretch: 1;
+        alignment: center;
+        Label { text: root.label; font-weight: 600; }
+        if root.note != "": Note { text: root.note; }
+    }
+    VerticalLayout {
+        alignment: center;
+        button := Switch { label: root.label; }
     }
 }
 

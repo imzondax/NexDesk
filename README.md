@@ -53,7 +53,15 @@ come with Windows, and adds tabs, saved connections and fast switching.
 - **Organised connections.** Favourites, groups, tags, search, and the ones you use most at the top.
 - **Import and export.** Bring in `.rdp` files, CSV, and `confCons.xml` from mRemoteNG with its folders. Export everything except
   passwords as CSV, or one connection as `.rdp`.
-- **RD Gateway and SSH jump hosts.** Reach servers that are only open from the inside.
+- **RD Gateway and SSH jump hosts.** Reach servers that are only open from the inside. Remote desktops can use both: write
+  `ssh://ola@jump` as the gateway.
+- **Sign in without giving the server your password.** Windows login with a smart card, Restricted Admin and Remote Credential
+  Guard, for each connection or group. Administrative sessions too.
+- **Know where you are.** Mark servers as production or test, and keep notes on servers and groups.
+- **Open a whole group at once.**
+- **Find the problem.** When a server does not answer, NexDesk shows how far this computer gets, without sending a password.
+- **Goes on after a break.** Remote desktops with a saved login reconnect after sleep or a network drop.
+- **Connection history.** When you connected, to what, as whom and how it ended, in a CSV file on this computer.
 - **Shared logins.** Save `CORP\admin` once, use it for many servers, and change the password in one place.
 - **Group defaults.** Choose a login, a gateway, a jump host and the clipboard for a group, and its servers follow.
 - **Logs, if you want.** Save what terminals show to text files. Off until you turn it on in Settings.
@@ -142,6 +150,10 @@ Windows' OpenSSH client, version 8.4 or newer. Run `ssh -V` to see which one you
 - NexDesk only checks servers for updates when you ask, and always asks before it installs, restarts or shuts down. It sends a
   login to one server at a time until one has accepted it, and stops if it is refused. Passwords go to PowerShell and `sudo`
   through a pipe, never on a command line.
+- The history of connections is always on. It holds server and user names and no passwords, in `connections.csv` in the folder
+  below, and stays on this computer.
+- Through an SSH jump host, Windows cannot compare a remote desktop's certificate with its name, so it shows as not verified.
+  While the session is open, other programs on this computer can also reach that server's remote desktop port.
 - Logs of terminals are off by default. They are plain text in `%LOCALAPPDATA%\KG Tech\NexDesk\logs`, can hold secrets that
   were on the screen, and stay until you delete them.
 - For SSH key files, NexDesk only saves where the file is, never what is in it.

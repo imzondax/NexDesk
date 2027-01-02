@@ -2,7 +2,7 @@
 //! Opens two sessions at once against a fake server that records their first bytes and hangs up.
 // The lint only leaves out functions that are tests themselves.
 #![allow(clippy::unwrap_used)]
-use nexdesk_rdp::{Bounds, Event, Gateway, MstscaxEngine, RdpEngine, Target};
+use nexdesk_rdp::{Bounds, Event, Gateway, MstscaxEngine, RdpEngine, SignIn, Target};
 use std::io::Read;
 use std::net::TcpListener;
 use std::sync::mpsc::{Receiver, channel};
@@ -40,6 +40,11 @@ fn target(port: u16) -> Target {
         require_nla: true,
         share_drives: true,
         share_clipboard: false,
+        share_printers: false,
+        share_smart_cards: false,
+        sound: false,
+        admin: false,
+        sign_in: SignIn::Password,
     }
 }
 
