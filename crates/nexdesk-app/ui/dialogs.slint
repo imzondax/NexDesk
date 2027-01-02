@@ -572,23 +572,30 @@ export component UpdateDialog inherits Dialog {
 }
 
 export component About inherits Dialog {
+    dialog-width: 400px;
     dismissed => { App.popup = Popup.none; }
     init => { close.focus(); }
-    HorizontalLayout {
+    VerticalLayout {
         padding: 24px;
-        spacing: 18px;
-        VerticalLayout { alignment: start; Logo { size: 52px; } }
+        padding-top: 28px;
+        // The badge has room of its own around it.
+        padding-bottom: 0px;
+        spacing: 20px;
         VerticalLayout {
-            horizontal-stretch: 1;
-            spacing: 10px;
+            spacing: 14px;
+            HorizontalLayout { alignment: center; Logo { size: 52px; } }
             VerticalLayout {
-                Heading { text: "NexDesk"; font-size: 20px; }
-                Note { text: @tr("Version {}", App.version); font-size: 14px; }
+                spacing: 2px;
+                Heading { text: "NexDesk"; font-size: 24px; horizontal-alignment: center; }
+                Note { text: @tr("Version {}", App.version); font-size: 14px; horizontal-alignment: center; }
             }
-            HorizontalLayout { alignment: start; CompanyLogo { } }
-            Label { text: "© 2026 ZNDX Software"; }
-            HorizontalLayout { alignment: start; AboutSlint { width: 150px; height: 68px; } }
         }
+        VerticalLayout {
+            spacing: 12px;
+            HorizontalLayout { alignment: center; CompanyLogo { } }
+            Note { text: "© 2026 ZNDX Software"; horizontal-alignment: center; }
+        }
+        HorizontalLayout { alignment: center; AboutSlint { width: 150px; height: self.min-height; } }
     }
     DialogFooter {
         Rectangle { horizontal-stretch: 1; }

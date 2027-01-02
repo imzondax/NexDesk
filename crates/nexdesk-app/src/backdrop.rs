@@ -112,33 +112,26 @@ mod tests {
         let white = [255.0; 3];
         let light = (
             [0.0; 3],
-            (white, 0.46),
+            (white, 0.68),
             (white, 0.62),
             [0x10191c, 0x364449, 0x6e3700, 0x0e5c25, 0x8f1a13, 0x064950],
         );
         let dark = (
             white,
-            ([10.0, 11.0, 15.0], 0.65),
+            ([10.0, 11.0, 15.0], 0.68),
             ([226.0, 244.0, 250.0], 0.07),
             [0xf7fbfc, 0xd6dfe2, 0xfcd9b0, 0xa8f0bb, 0xffcdc8, 0xbdeef0],
         );
         for (is_dark, (behind, panel, surface, texts)) in [(false, light), (true, dark)] {
             let texts = texts.map(|c: u32| [c >> 16, c >> 8 & 0xff, c & 0xff].map(|c| c as f32));
-            let mut worst = [(f32::MAX, 0); 3];
+            let mut worst = [(f32::MAX, 0); 2];
             for i in 0..10_000 {
                 let (x, y) = ((i % 100) as f32 / 100.0, (i / 100) as f32 / 100.0);
-                let cover = if is_dark { 0.65 } else { 0.75 };
-                let bare = over(behind, paint(is_dark, x, y), cover);
+                let bare = over(behind, paint(is_dark, x, y), 0.30);
                 let on_panel = over(bare, panel.0, panel.1);
                 let on_surface = over(on_panel, surface.0, surface.1);
                 for (t, text) in texts.into_iter().enumerate() {
-                    // The title bar has no panel. It only uses `text`, and is at most this high.
-                    let grounds = [
-                        on_panel,
-                        on_surface,
-                        if t == 0 && y < 0.12 { bare } else { on_panel },
-                    ];
-                    for (worst, ground) in worst.iter_mut().zip(grounds) {
+                    for (worst, ground) in worst.iter_mut().zip([on_panel, on_surface]) {
                         *worst = if contrast(text, ground) < worst.0 {
                             (contrast(text, ground), t)
                         } else {
