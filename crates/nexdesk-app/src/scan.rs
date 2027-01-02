@@ -1,4 +1,4 @@
-// NexDesk, KG Tech
+// NexDesk, ZNDX Software
 //! The dialog that finds devices in the network, and adds them as connections.
 use crate::ui::{App, Device, Form, MainWindow, Popup, View};
 use crate::worker::Command;
@@ -137,6 +137,7 @@ fn checked(window: &MainWindow, ip: Ipv4Addr, found: Option<Found>) {
         ip: ip.to_string().into(),
         name: found.name.into(),
         mac: found.mac.map(mac_text).unwrap_or_default().into(),
+        vendor: found.vendor.into(),
         kinds: ModelRc::new(VecModel::from_iter(kinds.map(shown_kind))),
         ..Default::default()
     };

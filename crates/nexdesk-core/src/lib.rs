@@ -1,4 +1,4 @@
-// NexDesk, KG Tech
+// NexDesk, ZNDX Software
 //! Connection model, storage and ranking. No UI or Win32 code.
 mod model;
 mod search;

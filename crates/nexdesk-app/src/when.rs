@@ -1,4 +1,4 @@
-// NexDesk, KG Tech
+// NexDesk, ZNDX Software
 //! "Last used" in words, in the user's time zone.
 use windows::Win32::Foundation::{FILETIME, SYSTEMTIME};
 use windows::Win32::Globalization::{ENUM_DATE_FORMATS_FLAGS, GetDateFormatEx};

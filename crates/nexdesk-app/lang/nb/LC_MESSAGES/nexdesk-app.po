@@ -988,3 +988,6 @@ msgstr "IP-adresse"
 
 msgid "MAC address"
 msgstr "MAC-adresse"
+
+msgid "Vendor"
+msgstr "Produsent"

@@ -1,4 +1,4 @@
-// NexDesk, KG Tech
+// NexDesk, ZNDX Software
 //! Saved logins in Windows Credential Manager, and the Windows sign-in dialog.
 mod prompt;
 mod windows_store;

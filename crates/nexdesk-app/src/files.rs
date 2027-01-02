@@ -1,4 +1,4 @@
-// NexDesk, KG Tech
+// NexDesk, ZNDX Software
 //! The dialog that copies files to and from the SSH server on screen.
 use crate::maintain::{self, Login, Work};
 use crate::ui::{App, FileEntry, MainWindow, Popup, Upkeep};

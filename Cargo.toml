@@ -4,9 +4,9 @@ members = ["crates/*"]
 exclude = ["spike"]
 
 [workspace.package]
-version = "0.1.12"
+version = "0.1.13"
 edition = "2024"
-authors = ["KG Tech"]
+authors = ["ZNDX Software"]
 publish = false
 
 [profile.release]

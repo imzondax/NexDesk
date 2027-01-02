@@ -1,4 +1,4 @@
-# NexDesk, KG Tech
+# NexDesk, ZNDX Software
 """Renders icon.svg and icon-small.svg into nexdesk.ico and icon.png. Needs Pillow and Microsoft Edge."""
 import pathlib, subprocess, tempfile
 from PIL import Image

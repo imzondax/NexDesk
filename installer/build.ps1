@@ -1,4 +1,4 @@
-# NexDesk, KG Tech
+# NexDesk, ZNDX Software
 # Builds target\installer\NexDesk-<version>-setup.exe. Needs Rust, Python and Inno Setup 6.
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true

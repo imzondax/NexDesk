@@ -1,4 +1,4 @@
-// NexDesk, KG Tech
+// NexDesk, ZNDX Software
 //! Opens two sessions at once against a fake server that records their first bytes and hangs up.
 // The lint only leaves out functions that are tests themselves.
 #![allow(clippy::unwrap_used)]

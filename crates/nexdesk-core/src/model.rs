@@ -1,4 +1,4 @@
-// NexDesk, KG Tech
+// NexDesk, ZNDX Software
 use thiserror::Error;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

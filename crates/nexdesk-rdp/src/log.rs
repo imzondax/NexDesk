@@ -1,4 +1,4 @@
-// NexDesk, KG Tech
+// NexDesk, ZNDX Software
 //! Writes what a terminal shows to a file, as plain text without colours and cursor movements.
 use alacritty_terminal::vte::{Params, Parser, Perform};
 use std::fs::File;

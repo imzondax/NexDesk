@@ -1,4 +1,4 @@
-// NexDesk, KG Tech
+// NexDesk, ZNDX Software
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo:rerun-if-changed=lang");
     let config = slint_build::CompilerConfiguration::new()
@@ -11,8 +11,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .set_icon("../../assets/nexdesk.ico")
         .set("ProductName", "NexDesk")
         .set("FileDescription", "NexDesk")
-        .set("CompanyName", "KG Tech")
-        .set("LegalCopyright", "© 2026 KG Tech")
+        .set("CompanyName", "ZNDX Software")
+        .set("LegalCopyright", "© 2026 ZNDX Software")
         .compile()?;
     Ok(())
 }

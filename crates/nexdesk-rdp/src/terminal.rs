@@ -1,4 +1,4 @@
-// NexDesk, KG Tech
+// NexDesk, ZNDX Software
 //! A terminal window, drawn with GDI: one thread per terminal, like the RDP control.
 //! `alacritty_terminal` keeps the screen and talks to a program through Windows' pseudoconsole.
 use crate::log::Log;

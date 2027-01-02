@@ -1,4 +1,4 @@
-// NexDesk, KG Tech
+// NexDesk, ZNDX Software
 //! Maintains servers without installing anything on them: Windows with PowerShell remoting, and
 //! Ubuntu and Proxmox with commands over SSH.
 use crate::ssh::{self, SshTarget};

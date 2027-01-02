@@ -1,4 +1,4 @@
-// NexDesk, KG Tech
+// NexDesk, ZNDX Software
 //! Finds the devices in a network.
 use crate::wake::find_mac;
 use std::io::ErrorKind;
@@ -16,6 +16,8 @@ pub struct Found {
     pub name: String,
     /// Only known in the same network as this computer.
     pub mac: Option<[u8; 6]>,
+    /// Empty when the card does not tell, as in phones that make up an address for each network.
+    pub vendor: &'static str,
     /// Those of the ports that answer.
     pub open: Vec<u16>,
 }
@@ -60,6 +62,17 @@ pub fn own_network() -> Option<String> {
     let [a, b, c, _] = own.octets();
     // shortcut: takes the network to be a /24, ask GetAdaptersAddresses if others are common.
     Some(format!("{a}.{b}.{c}.0/24"))
+}
+
+/// Who makes the network card, from IEEE's lists. See assets/make_vendors.py.
+fn find_vendor(mac: [u8; 6]) -> Option<&'static str> {
+    let mac: String = mac.iter().map(|byte| format!("{byte:02X}")).collect();
+    let all = include_str!("vendors.txt").lines();
+    // A block can be divided among others, and then the longest start is the right one.
+    all.filter_map(|line| line.split_once(' '))
+        .filter(|(start, _)| mac.starts_with(start))
+        .max_by_key(|(start, _)| start.len())
+        .map(|(_, vendor)| vendor)
 }
 
 /// Asks DNS, and then the device itself if Windows is set up for that.
@@ -110,6 +123,7 @@ pub fn look(ip: Ipv4Addr, ports: &[u16]) -> Option<Found> {
     (mac.is_some() || closed || !open.is_empty()).then(|| Found {
         name: find_name(ip),
         mac,
+        vendor: mac.and_then(find_vendor).unwrap_or_default(),
         open,
     })
 }
@@ -161,6 +175,21 @@ mod tests {
         ] {
             assert_eq!(addresses(wrong), None, "{wrong}");
         }
+    }
+
+    #[test]
+    fn knows_who_makes_a_network_card() {
+        assert_eq!(
+            find_vendor([0xb8, 0x27, 0xeb, 1, 2, 3]),
+            Some("Raspberry Pi Foundation")
+        );
+        // Made up, as the second digit tells.
+        assert_eq!(find_vendor([0x02, 0x42, 0xac, 1, 2, 3]), None);
+        // In a block that is divided among many.
+        assert_eq!(
+            find_vendor([0x00, 0x50, 0xc2, 0x00, 0x1f, 0xff]),
+            Some("JMBS Developpements")
+        );
     }
 
     #[test]

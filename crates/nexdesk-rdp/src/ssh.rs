@@ -1,4 +1,4 @@
-// NexDesk, KG Tech
+// NexDesk, ZNDX Software
 //! SSH through Windows' own ssh.exe. Its questions come back to NexDesk through SSH_ASKPASS: ssh.exe
 //! starts nexdesk.exe with the question, and that copy passes it on through a named pipe.
 use crate::mstscax::{Session, Shared, WM_SYNC, lock, post};

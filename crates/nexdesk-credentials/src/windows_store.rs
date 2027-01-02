@@ -1,4 +1,4 @@
-// NexDesk, KG Tech
+// NexDesk, ZNDX Software
 use crate::{Credential, CredentialError, CredentialStore};
 use std::collections::BTreeSet;
 use windows::Win32::Foundation::ERROR_NOT_FOUND;

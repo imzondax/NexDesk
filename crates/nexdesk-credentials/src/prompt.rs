@@ -1,4 +1,4 @@
-// NexDesk, KG Tech
+// NexDesk, ZNDX Software
 use crate::{Credential, CredentialError};
 use std::ffi::c_void;
 use windows::Win32::Foundation::{

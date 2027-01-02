@@ -1,4 +1,4 @@
-// NexDesk, KG Tech
+// NexDesk, ZNDX Software
 //! Runs storage and credential work on one thread, so the UI never waits for it.
 use nexdesk_core::{Connection, Defaults, Imported, Login, Storage, StorageError};
 use nexdesk_credentials::{Credential, CredentialError, CredentialStore, WindowsStore};
@@ -84,6 +84,7 @@ fn database_path() -> Result<PathBuf, StorageError> {
         std::io::Error::new(std::io::ErrorKind::NotFound, "LOCALAPPDATA is not set")
     })?;
     Ok(PathBuf::from(folder)
+        // The old name of ZNDX Software. Another folder would hide the connections people have.
         .join("KG Tech")
         .join("NexDesk")
         .join("nexdesk.db"))

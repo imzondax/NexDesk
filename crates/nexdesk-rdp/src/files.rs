@@ -1,4 +1,4 @@
-// NexDesk, KG Tech
+// NexDesk, ZNDX Software
 //! Copies files to and from a server over SSH, with the tools that every Linux server has.
 use crate::remote::{Trouble, lines};
 use crate::ssh::{self, SshTarget};

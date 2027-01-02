@@ -1,4 +1,4 @@
-// NexDesk, KG Tech
+// NexDesk, ZNDX Software
 import { Tokens, Icons } from "tokens.slint";
 import { Button, Dialog, DialogFooter, Divider, Field, Heading, Icon, Label, Look, Note, Page, Press } from "controls.slint";
 import { App, Device, Popup } from "app.slint";
@@ -21,7 +21,7 @@ component Sort inherits Press {
 
 component Line inherits HorizontalLayout {
     in property <Device> device;
-    // Whether the MAC address has a column of its own.
+    // Whether the MAC address and the vendor have columns of their own.
     in property <bool> wide;
     callback star();
     padding-top: 8px;
@@ -45,12 +45,14 @@ component Line inherits HorizontalLayout {
     }
     Label { text: root.device.ip; width: 120px; font-family: Tokens.mono; font-size: 12.5px; }
     if root.wide: Label { text: root.device.mac; width: 140px; font-family: Tokens.mono; font-size: 12.5px; color: Tokens.text-2; }
+    if root.wide: Label { text: root.device.vendor; width: 160px; font-size: 13px; color: Tokens.text-2; }
     VerticalLayout {
         horizontal-stretch: 1;
         alignment: center;
         spacing: 2px;
         Label { text: root.device.name != "" ? root.device.name : @tr("No name"); font-weight: 600; color: root.device.name != "" ? Tokens.text : Tokens.text-2; min-width: 0px; }
         if !root.wide && root.device.mac != "": Label { text: root.device.mac; font-family: Tokens.mono; font-size: 12px; color: Tokens.text-2; min-width: 0px; }
+        if !root.wide && root.device.vendor != "": Label { text: root.device.vendor; font-size: 12px; color: Tokens.text-2; min-width: 0px; }
         if root.device.saved != "": Label { text: @tr("Saved as {}", root.device.saved); font-size: 12px; color: Tokens.good; min-width: 0px; }
     }
     for kind in root.device.kinds: VerticalLayout {
@@ -65,8 +67,8 @@ component Line inherits HorizontalLayout {
 }
 
 export component Scan inherits Dialog {
-    property <bool> wide: self.width >= 880px;
-    dialog-width: 880px;
+    property <bool> wide: self.width >= 1032px;
+    dialog-width: 1000px;
     dismissed => { App.popup = Popup.none; }
     init => { go.focus(); }
     HorizontalLayout {
@@ -121,6 +123,7 @@ export component Scan inherits Dialog {
                 spacing: 12px;
                 Sort { text: @tr("IP address"); width: 120px; current: !App.scan-by-name; clicked => { App.sort-devices(false); } }
                 if root.wide: Note { text: @tr("MAC address"); width: 140px; vertical-alignment: center; }
+                if root.wide: Note { text: @tr("Vendor"); width: 160px; vertical-alignment: center; }
                 Sort { text: @tr("Name"); horizontal-stretch: 1; current: App.scan-by-name; clicked => { App.sort-devices(true); } }
             }
             for device[i] in App.devices: VerticalLayout {

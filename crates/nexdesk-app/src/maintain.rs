@@ -1,4 +1,4 @@
-// NexDesk, KG Tech
+// NexDesk, ZNDX Software
 //! Looks for updates on servers, installs them, and restarts, shuts down and wakes servers.
 use crate::sessions::{self, gateway_login, sign_in, sign_in_gateway, sign_in_text};
 use crate::ui::{App, Care, Item, Job, MainWindow, Plan, Popup, Server, Upkeep};

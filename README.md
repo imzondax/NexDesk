@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/icon.svg" width="96" alt=""></p>
 <h1 align="center">NexDesk: RDP and SSH client with tabs for Windows</h1>
-<p align="center">Remote desktops and terminals in one window. <b>Built in Rust, super lightweight.</b><br>Free, for Windows 10 and 11, by KG Tech.</p>
+<p align="center">Remote desktops and terminals in one window. <b>Built in Rust, super lightweight.</b><br>Free, for Windows 10 and 11, by ZNDX Software.</p>
 <p align="center">
   <a href="https://github.com/imzondax/NexDesk/releases"><img src="https://img.shields.io/github/downloads/imzondax/NexDesk/total?label=downloads&color=0b6e77" alt="Total downloads"></a>
   <a href="https://github.com/imzondax/NexDesk/releases"><img src="https://img.shields.io/github/v/release/imzondax/NexDesk?include_prereleases&label=version&color=0b6e77" alt="Newest version"></a>
@@ -63,7 +63,7 @@ come with Windows, and adds tabs, saved connections and fast switching.
 - **Maintain servers, with nothing installed on them.** See which servers miss updates or wait for a restart, for one or many at
   once. Restart, shut down, and wake them with Wake on LAN. Ubuntu, Debian and Proxmox are updated from NexDesk. Windows
   only lets its updates be started on the server itself, so there NexDesk opens the remote desktop.
-- **Scan your network.** Find the devices around you with name, IP and MAC address, see which ones answer to remote desktop, SSH
+- **Scan your network.** Find the devices around you with name, IP and MAC address and vendor, see which ones answer to remote desktop, SSH
   or Telnet, and add them as connections or favourites.
 - **Copy files over SSH.** Choose Files in the toolbar of an SSH session to browse the server, save its files and send yours.
 - **Share your drives, if you want.** Each connection can give the server access to this computer's drives.
@@ -182,4 +182,6 @@ installer\build.ps1         # target\installer\NexDesk-<version>-setup.exe
 
 <a href="https://slint.dev"><img src="https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-light.svg" width="120" alt="Made with Slint"></a>
 
-© 2026 KG Tech. The licences of the open-source packages are installed with the app.
+<img src="docs/zndx.svg" width="150" alt="ZNDX Software">
+
+© 2026 ZNDX Software. The licences of the open-source packages are installed with the app.

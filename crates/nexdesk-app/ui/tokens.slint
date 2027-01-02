@@ -1,4 +1,4 @@
-// NexDesk, KG Tech
+// NexDesk, ZNDX Software
 import { Palette } from "std-widgets.slint";
 
 // Shared design tokens, from the "NexDesk UI" design. Every window has its own copy of the settings below.
@@ -12,29 +12,29 @@ export global Tokens {
     out property <color> bg: dark ? #1a2226 : #e6eef1;
     out property <color> surface: glass ? (dark ? rgba(226, 244, 250, 0.07) : rgba(255, 255, 255, 0.62)) : (dark ? #222b30 : #ffffff);
     out property <color> raised: glass ? (dark ? rgba(226, 244, 250, 0.11) : rgba(255, 255, 255, 0.78)) : (dark ? #2c373c : #ffffff);
-    out property <color> panel: glass ? (dark ? rgba(10, 11, 15, 0.72) : rgba(255, 255, 255, 0.46)) : (dark ? #1a2226 : #f4f8f9);
+    out property <color> panel: glass ? (dark ? rgba(10, 11, 15, 0.65) : rgba(255, 255, 255, 0.46)) : (dark ? #1a2226 : #f4f8f9);
     // Always solid: the software renderer cannot blur what is behind a window.
     out property <color> window: dark ? #222b30 : #fbfdfd;
     out property <color> sunken: dark ? rgba(4, 10, 13, 0.34) : rgba(24, 62, 74, 0.08);
     out property <color> edge: dark ? rgba(235, 250, 255, 0.16) : rgba(255, 255, 255, 0.85);
     out property <color> line: dark ? rgba(225, 245, 250, 0.13) : rgba(20, 58, 70, 0.13);
     out property <color> line-strong: dark ? #83939a : #74848a;
-    out property <color> text: dark ? #eff5f6 : #10191c;
-    out property <color> text-2: dark ? #b4c1c6 : #415056;
+    out property <color> text: dark ? #f7fbfc : #10191c;
+    out property <color> text-2: dark ? #d6dfe2 : #364449;
     out property <color> accent: dark ? #62cfd4 : #0b6e77;
     out property <color> on-accent: dark ? #04282b : #ffffff;
     out property <color> accent-soft: dark ? rgba(98, 207, 212, 0.20) : rgba(11, 132, 143, 0.16);
-    out property <color> accent-text: dark ? #93e2e6 : #07545b;
-    out property <color> warn: dark ? #f7bd7a : #854200;
-    out property <color> good: dark ? #6fdc8c : #1a7f37;
-    out property <color> bad: dark ? #ffa69e : #ab2119;
+    out property <color> accent-text: dark ? #bdeef0 : #064950;
+    out property <color> warn: dark ? #fcd9b0 : #6e3700;
+    out property <color> good: dark ? #a8f0bb : #0e5c25;
+    out property <color> bad: dark ? #ffcdc8 : #8f1a13;
     out property <color> on-bad: dark ? #3a0d09 : #ffffff;
     out property <color> hover: dark ? rgba(225, 245, 250, 0.08) : rgba(16, 60, 72, 0.07);
     out property <color> shadow: dark ? rgba(0, 0, 0, 0.45) : rgba(10, 34, 44, 0.25);
 
     out property <color> backdrop: glass ? (dark ? #141b1f : #e2ebee) : (dark ? #12181b : #e2ebee);
     // How much of the picture covers the windows behind. The test in backdrop.rs uses the same numbers.
-    out property <float> cover: dark ? 0.80 : 0.90;
+    out property <float> cover: dark ? 0.65 : 0.75;
     // Drawn in backdrop.rs.
     pure callback glow(dark: bool) -> image;
 

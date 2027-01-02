@@ -1,4 +1,4 @@
-// NexDesk, KG Tech
+// NexDesk, ZNDX Software
 //! RDP sessions and terminals as native child windows, behind an engine-neutral interface.
 mod files;
 mod line;

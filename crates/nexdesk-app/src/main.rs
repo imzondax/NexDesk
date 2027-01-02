@@ -1,4 +1,4 @@
-// NexDesk, KG Tech
+// NexDesk, ZNDX Software
 #![windows_subsystem = "windows"]
 
 mod backdrop;

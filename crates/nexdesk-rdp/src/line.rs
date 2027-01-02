@@ -1,4 +1,4 @@
-// NexDesk, KG Tech
+// NexDesk, ZNDX Software
 //! Telnet, Rlogin, raw network connections and serial ports. NexDesk talks to these itself.
 use crate::mstscax::{Session, Shared, lock};
 use crate::terminal::{self, Input, Screen, Source};

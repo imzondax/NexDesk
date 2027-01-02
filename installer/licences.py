@@ -1,4 +1,4 @@
-# NexDesk, KG Tech
+# NexDesk, ZNDX Software
 """Collects the licence texts of every package in nexdesk.exe. Usage: licences.py <output file>"""
 import json, pathlib, subprocess, sys
 

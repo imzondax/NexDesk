@@ -1,4 +1,4 @@
-// NexDesk, KG Tech
+// NexDesk, ZNDX Software
 
 /// Finds the letters of `query` in `text` in order, ignoring case and spaces in the query.
 /// Returns the positions (in characters) of the matches, or `None` when a letter is missing.

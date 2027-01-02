@@ -1,4 +1,4 @@
-// NexDesk, KG Tech
+// NexDesk, ZNDX Software
 use crate::model::{Connection, Defaults, InvalidConnection, Kind, Login, Serial, parse_tags};
 use crate::transfer::Imported;
 use rusqlite::{Connection as Db, params};

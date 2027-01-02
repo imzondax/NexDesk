@@ -1,7 +1,7 @@
-// NexDesk, KG Tech
+// NexDesk, ZNDX Software
 import { AboutSlint } from "std-widgets.slint";
 import { Tokens, Icons } from "tokens.slint";
-import { Button, Dialog, DialogFooter, Field, Heading, Icon, Label, Logo, Look, Note, Page, Segments, Select, Switch } from "controls.slint";
+import { Button, CompanyLogo, Dialog, DialogFooter, Field, Heading, Icon, Label, Logo, Look, Note, Page, Segments, Select, Switch } from "controls.slint";
 import { App, GroupForm, Kind, Popup, Problem, Unreadable, Update } from "app.slint";
 
 export component Editor inherits Dialog {
@@ -585,7 +585,8 @@ export component About inherits Dialog {
                 Heading { text: "NexDesk"; font-size: 20px; }
                 Note { text: @tr("Version {}", App.version); font-size: 14px; }
             }
-            Label { text: "© 2026 KG Tech"; }
+            HorizontalLayout { alignment: start; CompanyLogo { } }
+            Label { text: "© 2026 ZNDX Software"; }
             HorizontalLayout { alignment: start; AboutSlint { width: 150px; height: 68px; } }
         }
     }

@@ -1,4 +1,4 @@
-// NexDesk, KG Tech
+// NexDesk, ZNDX Software
 //! The small windows above a session: quick switch, and the bar in full screen.
 use crate::sessions::{self, status_of};
 use crate::ui::{App, Choice, FullBar, MainWindow, Part, Popup, QuickSwitch};

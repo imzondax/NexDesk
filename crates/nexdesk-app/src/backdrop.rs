@@ -1,4 +1,4 @@
-// NexDesk, KG Tech
+// NexDesk, ZNDX Software
 //! The colours behind the main window.
 use slint::{Image, Rgb8Pixel, SharedPixelBuffer};
 
@@ -105,7 +105,7 @@ mod tests {
     }
 
     /// The colours are from tokens.slint: `cover`, `panel`, `surface`, `text`, and then `text-2`,
-    /// `warn`, `bad` and `accent-text`. Behind the window is the worst there can be: black in
+    /// `warn`, `good`, `bad` and `accent-text`. Behind the window is the worst there can be: black in
     /// light mode, and white in dark mode.
     #[test]
     fn every_text_can_be_read_everywhere() {
@@ -114,20 +114,20 @@ mod tests {
             [0.0; 3],
             (white, 0.46),
             (white, 0.62),
-            [0x10191c, 0x415056, 0x854200, 0xab2119, 0x07545b],
+            [0x10191c, 0x364449, 0x6e3700, 0x0e5c25, 0x8f1a13, 0x064950],
         );
         let dark = (
             white,
-            ([10.0, 11.0, 15.0], 0.72),
+            ([10.0, 11.0, 15.0], 0.65),
             ([226.0, 244.0, 250.0], 0.07),
-            [0xeff5f6, 0xb4c1c6, 0xf7bd7a, 0xffa69e, 0x93e2e6],
+            [0xf7fbfc, 0xd6dfe2, 0xfcd9b0, 0xa8f0bb, 0xffcdc8, 0xbdeef0],
         );
         for (is_dark, (behind, panel, surface, texts)) in [(false, light), (true, dark)] {
             let texts = texts.map(|c: u32| [c >> 16, c >> 8 & 0xff, c & 0xff].map(|c| c as f32));
             let mut worst = [(f32::MAX, 0); 3];
             for i in 0..10_000 {
                 let (x, y) = ((i % 100) as f32 / 100.0, (i / 100) as f32 / 100.0);
-                let cover = if is_dark { 0.80 } else { 0.90 };
+                let cover = if is_dark { 0.65 } else { 0.75 };
                 let bare = over(behind, paint(is_dark, x, y), cover);
                 let on_panel = over(bare, panel.0, panel.1);
                 let on_surface = over(on_panel, surface.0, surface.1);

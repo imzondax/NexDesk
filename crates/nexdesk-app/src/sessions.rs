@@ -1,4 +1,4 @@
-// NexDesk, KG Tech
+// NexDesk, ZNDX Software
 //! Tabs: connecting, showing and closing sessions. Everything here runs on the UI thread.
 use crate::ui::{App, MainWindow, Popup, Session, Status, View};
 use crate::worker::{Command, Reply};

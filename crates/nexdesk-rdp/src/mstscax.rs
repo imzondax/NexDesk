@@ -1,4 +1,4 @@
-// NexDesk, KG Tech
+// NexDesk, ZNDX Software
 //! Microsoft's RDP ActiveX control: one control per STA thread, in a child window of the app.
 use crate::{Bounds, Event, Failure, Gateway, RdpEngine, RdpSession, Target};
 use std::cell::RefCell;

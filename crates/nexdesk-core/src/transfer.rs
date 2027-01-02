@@ -1,4 +1,4 @@
-// NexDesk, KG Tech
+// NexDesk, ZNDX Software
 //! Connections from and to files: NexDesk's own CSV, .rdp files and mRemoteNG's confCons.xml.
 //! Passwords are neither read nor written.
 use crate::model::{Connection, Defaults, Gateway, Kind, Login, parse_tags};

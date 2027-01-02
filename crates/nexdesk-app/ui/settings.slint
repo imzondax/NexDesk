@@ -1,4 +1,4 @@
-// NexDesk, KG Tech
+// NexDesk, ZNDX Software
 import { Tokens, Icons } from "tokens.slint";
 import { Button, Divider, Heading, Keys, Label, Look, Note, Page, Segments, Switch } from "controls.slint";
 import { App, Popup, SharedLogin, Update } from "app.slint";
@@ -212,7 +212,7 @@ export component Settings inherits Page {
                     Divider { }
                     HorizontalLayout {
                         Label { text: "NexDesk"; }
-                        Label { text: " – KG Tech"; color: Tokens.text-2; horizontal-stretch: 1; }
+                        Label { text: " – ZNDX Software"; color: Tokens.text-2; horizontal-stretch: 1; }
                         Button { text: @tr("About NexDesk"); clicked => { App.popup = Popup.about; } }
                     }
                 }

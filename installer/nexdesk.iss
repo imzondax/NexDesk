@@ -1,16 +1,17 @@
-; NexDesk, KG Tech
+; NexDesk, ZNDX Software
 ; Build with installer\build.ps1.
 #define Exe "..\target\release\nexdesk.exe"
 #define Version GetVersionNumbersString(Exe)
 #define Version Copy(Version, 1, RPos(".", Version) - 1)
 
 [Setup]
+; Has the old name of ZNDX Software. Another one would install NexDesk a second time.
 AppId=no.kgtech.nexdesk
 AppName=NexDesk
 AppVersion={#Version}
 AppVerName=NexDesk {#Version}
-AppPublisher=KG Tech
-AppCopyright=© 2026 KG Tech
+AppPublisher=ZNDX Software
+AppCopyright=© 2026 ZNDX Software
 VersionInfoVersion={#Version}
 ; Per user, without administrator rights. The passwords and connections are per user too.
 PrivilegesRequired=lowest

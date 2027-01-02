@@ -1,4 +1,4 @@
-// NexDesk, KG Tech
+// NexDesk, ZNDX Software
 //! Finds newer versions on GitHub, and downloads and starts their installer.
 use std::path::{Path, PathBuf};
 use windows::Win32::System::Com::Urlmon::URLDownloadToFileW;
