@@ -61,3 +61,19 @@ Signing in can take over a session that is already open on that server.
 38. [ ] Give a group a login and turn its clipboard off. A server in the group signs in with that login, and copying does not work.
 39. [ ] Turn on logs and run a few commands over SSH. The file is readable and has no colour codes.
 40. [ ] With another window behind NexDesk, it shows faintly and blurred through the home page, Settings and terminals, but not through a remote desktop, also after switching back and forth and in full screen. Turn off "Transparency effects" in Windows: nothing shows through.
+
+## Maintenance and files
+
+Start with a server that nobody needs, and one where someone can press the power button.
+
+41. [ ] Press the power button on the line of an Ubuntu server and choose "Check for updates". The number matches `apt list --upgradable`, apart from updates that Ubuntu holds back.
+42. [ ] Do the same with a Proxmox server. The number matches the Updates page in Proxmox. Without a subscription and with the enterprise source on, NexDesk says so.
+43. [ ] Check a Windows server in the domain by name. The number matches Windows Update on the server, without the optional updates.
+44. [ ] Check a Windows server by IP address or outside the domain. NexDesk explains what is missing, or it works over HTTPS.
+45. [ ] Install updates on Ubuntu, and then on Proxmox. The percentage moves, the server does not restart by itself, and NexDesk tells if it needs to.
+46. [ ] Pull out the network cable while Ubuntu installs updates. Connect again after some minutes: `sudo dpkg --audit` shows nothing.
+47. [ ] Choose "Install updates" for a Windows server. The remote desktop opens, and the updates can be started there.
+48. [ ] Restart an Ubuntu, a Proxmox and a Windows server. The question names the right server, and for Proxmox it mentions the virtual machines.
+49. [ ] Open the maintenance page while a physical server is on. Its MAC address appears in the connection. Shut it down, and wake it.
+50. [ ] Use a shared login with a wrong password on three servers at once. Only one of them gets it, and the others are not tried.
+51. [ ] In an SSH session, choose Files. Send a large file and save it back: `sha256sum` is the same. Stop one halfway: nothing is left on the server.

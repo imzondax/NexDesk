@@ -60,11 +60,26 @@ come with Windows, and adds tabs, saved connections and fast switching.
 - **Remembered logins, if you want.** Passwords go in Windows Credential Manager, never in NexDesk's own files.
 - **See what is online.** A circle on favourites and the most used servers is green when remote desktop answers and
   red when it does not. NexDesk checks every 30 seconds.
+- **Maintain servers, with nothing installed on them.** See which servers miss updates or wait for a restart, for one or many at
+  once. Restart, shut down, and wake them with Wake on LAN. Ubuntu, Debian and Proxmox are updated from NexDesk. Windows
+  only lets its updates be started on the server itself, so there NexDesk opens the remote desktop.
+- **Copy files over SSH.** Choose Files in the toolbar of an SSH session to browse the server, save its files and send yours.
 - **Share your drives, if you want.** Each connection can give the server access to this computer's drives.
 - **Shared clipboard.** Copy and paste between this computer and the server. You can turn it off for each connection.
 - **English and Norwegian (bokmål).** NexDesk follows the language of Windows, and you can change it in Settings.
 - **Updates.** NexDesk asks when a new version is on GitHub, and installs it if you say yes.
 - **Light and dark theme**, following Windows or chosen by you.
+
+<details>
+<summary><b>What maintenance needs</b></summary>
+
+| Server | Needs |
+| --- | --- |
+| Windows | An administrator, and PowerShell remoting (port 5985 or 5986), which is on by default in Windows Server. With an IP address or outside a domain: HTTPS (port 5986), or the server in `TrustedHosts` on your computer, which NexDesk never changes. Not through an RD Gateway. |
+| Ubuntu, Debian, Proxmox | SSH as root, or as a user who can use `sudo` with the same password. Connect once first, to approve the server's key. Proxmox without a subscription needs its enterprise source turned off. |
+| To wake a server | Wake on LAN turned on in its BIOS and network card, and the same local network as your computer. NexDesk learns the MAC address while the server is on. |
+
+</details>
 
 | Shortcut | What it does |
 | --- | --- |
@@ -122,6 +137,9 @@ Windows' OpenSSH client, version 8.4 or newer. Run `ssh -V` to see which one you
   tells you if connections in the file would use a password you have saved or share your drives.
 - If a server says that a shared login is wrong, NexDesk forgets its password everywhere, because trying it again could lock
   the account.
+- NexDesk only checks servers for updates when you ask, and always asks before it installs, restarts or shuts down. It sends a
+  login to one server at a time until one has accepted it, and stops if it is refused. Passwords go to PowerShell and `sudo`
+  through a pipe, never on a command line.
 - Logs of terminals are off by default. They are plain text in `%LOCALAPPDATA%\KG Tech\NexDesk\logs`, can hold secrets that
   were on the screen, and stay until you delete them.
 - For SSH key files, NexDesk only saves where the file is, never what is in it.

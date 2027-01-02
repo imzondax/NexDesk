@@ -1,17 +1,51 @@
 // NexDesk, KG Tech
 import { Reach, Status } from "controls.slint";
-import { Icons } from "tokens.slint";
+import { Icons, Tokens } from "tokens.slint";
 
 // In the order of the editor.
 export enum Kind { rdp, ssh, serial, telnet, rlogin, raw }
 // Why a serial port could not be opened.
 export enum PortProblem { none, missing, in-use, silent, settings }
 export enum View { home, session, settings }
-export enum Popup { none, editor, forget, about, licences, update, new-server, changed-key, group, import }
+export enum Popup { none, editor, forget, about, licences, update, new-server, changed-key, group, import, maintain, files }
 export enum Update { unknown, checking, newest, available, downloading, failed }
-export enum Problem { none, host, username, key-file, port, gateway, jump-host }
+export enum Problem { none, host, username, key-file, port, gateway, jump-host, mac }
 // Why a file could not be imported.
 export enum Unreadable { none, encrypted, other }
+
+export enum Job { none, check, install, restart, shut-down, wake }
+// What is happening to a server, or how the last maintenance ended.
+export enum Care {
+    none, waiting, checking, installing, restarting, shutting-down, waking,
+    checked, restart-sent, shut-down-sent, awake, opened,
+    unreachable, asleep, refused, gateway-refused, skipped, not-administrator, not-trusted, no-remoting,
+    behind-gateway, new-key, changed-key, no-sudo, subscription, no-apt, no-ssh, no-mac, failed,
+}
+
+export struct Upkeep {
+    care: Care,
+    // The updates that are missing, and whether the server waits for a restart.
+    count: int,
+    restart: bool,
+    percent: int,
+    detail: string,
+}
+
+export struct FileEntry { name: string, folder: bool }
+
+// A line in the maintenance dialog.
+export struct Server { id: int, name: string, kind: Kind, chosen: bool, upkeep: Upkeep }
+
+// What the user is asked to confirm. The texts are names of servers.
+export struct Plan {
+    job: Job,
+    count: int,
+    names: string,
+    windows: string,
+    linux: string,
+    maybe-proxmox: string,
+    no-mac: string,
+}
 
 export struct Item {
     id: int,
@@ -24,6 +58,7 @@ export struct Item {
     used: string,
     status: Status,
     reach: Reach,
+    upkeep: Upkeep,
 }
 
 export struct Group { name: string, count: int }
@@ -107,6 +142,8 @@ export struct Form {
     // 0 is its own, 1 follows the group, and then the shared logins.
     login: int,
     gateway: string,
+    // The network card for Wake on LAN.
+    mac: string,
     // Does not go through the gateway of the group.
     direct: bool,
     remember: bool,
@@ -181,6 +218,35 @@ export global App {
     callback look-for-update();
     callback install-update();
 
+    in property <[Server]> servers;
+    // How many of them have a tick.
+    in property <int> chosen;
+    in property <Plan> plan;
+    // 0 is for all that the home page shows.
+    callback maintain(int);
+    // -1 is for all.
+    callback choose(int, bool);
+    callback plan-job(Job);
+    callback begin-plan();
+    callback cancel-plan();
+
+    // The files of the SSH server on screen.
+    in property <string> files-name;
+    in property <string> files-path;
+    in property <[FileEntry]> files;
+    in property <bool> files-busy;
+    in property <int> files-percent;
+    in property <Upkeep> files-trouble;
+    // The names of files that would be replaced, while the user decides.
+    in property <string> files-replace;
+    callback open-files(int);
+    callback pick-file(FileEntry);
+    callback files-up();
+    callback send-files();
+    callback replace-files(bool);
+    callback stop-files();
+    pure public function files-trouble-text() -> string { return care-text(files-trouble); }
+
     callback open(int);
     callback star(int);
     callback edit(int);
@@ -223,6 +289,53 @@ export global App {
     }
     pure public function default-port(kind: Kind) -> string {
         return kind == Kind.rdp ? "3389" : kind == Kind.ssh ? "22" : kind == Kind.telnet ? "23" : kind == Kind.rlogin ? "513" : kind == Kind.raw ? "9100" : "";
+    }
+
+    pure public function care-color(u: Upkeep) -> color {
+        return u.care == Care.checked ? (u.count > 0 || u.restart ? Tokens.warn : Tokens.good)
+            : u.care == Care.awake ? Tokens.good
+            : u.care == Care.none || u.care == Care.waiting || u.care == Care.checking || u.care == Care.installing || u.care == Care.restarting || u.care == Care.shutting-down || u.care == Care.waking || u.care == Care.restart-sent || u.care == Care.shut-down-sent || u.care == Care.opened ? Tokens.text-2
+            : Tokens.bad;
+    }
+    // For the list, where only the state of the updates matters.
+    pure public function care-short(u: Upkeep) -> string {
+        return u.care == Care.checked ? (u.count > 0 ? @tr("{n} update" | "{n} updates" % u.count) : u.restart ? @tr("Restart needed") : @tr("Up to date"))
+            : care-color(u) == Tokens.bad && u.care != Care.asleep && u.care != Care.no-mac ? @tr("Could not check") : "";
+    }
+    pure public function care-text(u: Upkeep) -> string {
+        if (u.care == Care.checked) {
+            return (u.count > 0 ? @tr("{n} update" | "{n} updates" % u.count) : @tr("Up to date")) + (u.restart ? ". " + @tr("Restart needed") : "");
+        }
+        return u.care == Care.waiting ? @tr("Waiting")
+            : u.care == Care.checking ? @tr("Looking for updates. This can take some minutes.")
+            : u.care == Care.installing ? (u.percent > 0 ? @tr("Installing, {} %", u.percent) : @tr("Preparing to install"))
+            : u.care == Care.restarting ? @tr("Asking the server to restart")
+            : u.care == Care.shutting-down ? @tr("Asking the server to shut down")
+            : u.care == Care.waking ? @tr("Waking. NexDesk waits up to 5 minutes for an answer.")
+            : u.care == Care.restart-sent ? @tr("The server is restarting")
+            : u.care == Care.shut-down-sent ? @tr("The server is shutting down")
+            : u.care == Care.awake ? @tr("The server is on")
+            : u.care == Care.opened ? @tr("Start the updates in the remote desktop: Settings, Windows Update")
+            : u.care == Care.unreachable ? @tr("The server does not answer. It may be off.")
+            : u.care == Care.asleep ? @tr("No answer after 5 minutes. Wake on LAN must be on in the server’s BIOS and network card, and the server must be in the same network as this computer.")
+            : u.care == Care.refused ? @tr("The server did not accept the login. NexDesk has forgotten a wrong password. Try again to write the right one.")
+            : u.care == Care.gateway-refused ? @tr("The jump host did not accept the login.")
+            : u.care == Care.skipped ? @tr("Not tried, because another server refused the same login. This keeps the account from being locked.")
+            : u.care == Care.not-administrator ? @tr("Access denied. The user must be an administrator on the server.")
+            : care-more(u);
+    }
+    pure function care-more(u: Upkeep) -> string {
+        return u.care == Care.not-trusted ? @tr("The server cannot prove who it is. With an IP address, or outside a domain, it needs PowerShell remoting over HTTPS (port 5986), or you must add it to “TrustedHosts” on this computer yourself.")
+            : u.care == Care.no-remoting ? @tr("The server is on, but PowerShell remoting does not answer (port 5985 or 5986). It is off, or a firewall stops it.")
+            : u.care == Care.behind-gateway ? @tr("Not possible through an RD Gateway. Open the remote desktop instead.")
+            : u.care == Care.new-key ? @tr("You have not approved this server’s key yet. Connect to it once, and then try again.")
+            : u.care == Care.changed-key ? @tr("The server’s key has changed. Connect to it to see the old and the new key.")
+            : u.care == Care.no-sudo ? @tr("The user must be root or allowed to use sudo with its password. {}", u.detail)
+            : u.care == Care.subscription ? @tr("Proxmox refused, because the server has no subscription. In Proxmox, under Updates, Repositories, turn off the enterprise source or add the one without subscription.")
+            : u.care == Care.no-apt ? @tr("The server does not use apt. NexDesk can only update Ubuntu, Debian and Proxmox.")
+            : u.care == Care.no-ssh ? @tr("Windows’ SSH client is missing or too old.")
+            : u.care == Care.no-mac ? @tr("The MAC address is missing. Write it in the connection, or open this page while the server is on.")
+            : u.care == Care.failed ? @tr("It did not work. {}", u.detail) : "";
     }
 
     pure public function gateway-text() -> string { return @tr("Optional, as host or host:port. It gets the same user name and password as the server. Write user@host for another user, whose password comes from the shared login with that name, or NexDesk asks."); }

@@ -2,7 +2,9 @@
 #![windows_subsystem = "windows"]
 
 mod backdrop;
+mod files;
 mod host;
+mod maintain;
 mod overlays;
 mod reach;
 mod sessions;
@@ -64,6 +66,13 @@ struct State {
     importing: Option<Imported>,
     /// Whether the servers checked so far answered.
     online: HashMap<reach::Server, bool>,
+    /// What the last maintenance of each server found. Only remembered while NexDesk runs.
+    upkeep: HashMap<i64, ui::Upkeep>,
+    /// The servers that a check has looked at, and whether they run Proxmox.
+    proxmox: HashMap<i64, bool>,
+    /// The servers in the question on screen.
+    planned: Vec<i64>,
+    files: Option<files::Dialog>,
     settings: HashMap<String, String>,
     /// The connection in the editor, or `None` for a new one.
     editing: Option<i64>,
@@ -214,6 +223,7 @@ fn to_form(c: &Connection, shared: &[Login]) -> Form {
         },
         login: login_choice(c.login, shared),
         gateway: c.gateway.as_deref().unwrap_or_default().into(),
+        mac: c.mac.as_str().into(),
         direct: c.gateway.as_deref() == Some(""),
         remember: false,
     }
@@ -303,6 +313,7 @@ fn from_form(
             "" => None,
             gateway => Some(gateway.to_owned()),
         },
+        mac: shown(&form.mac, rdp || ssh),
         last_used: None,
     }
     .validated()
@@ -480,6 +491,7 @@ fn show_list(window: &MainWindow) {
             used: used(c),
             status: sessions::status_of(&state.sessions, c.id),
             reach: reach_of(state, c),
+            upkeep: maintain::upkeep(state, c.id),
         };
         // A group that only has defaults is there too, so that they can be found and removed.
         let empty = state.defaults.iter().map(|d| (d.group.as_str(), 0));
@@ -808,6 +820,7 @@ fn save(window: &MainWindow) {
         Err(InvalidConnection::Username) => Problem::Username,
         Err(InvalidConnection::KeyFile) => Problem::KeyFile,
         Err(InvalidConnection::Gateway) => Problem::Gateway,
+        Err(InvalidConnection::Mac) => Problem::Mac,
         // The editor only offers sizes that are valid.
         Err(InvalidConnection::Host | InvalidConnection::Resolution) => Problem::Host,
     };
@@ -849,6 +862,9 @@ fn handle(window: &MainWindow, reply: Reply) {
     show_logins(window);
     sessions::refresh_tabs(window);
     if saving && let Some(id) = stored {
+        // It may be another server now.
+        STATE.with_borrow_mut(|s| (s.upkeep.remove(&id), s.proxmox.remove(&id)));
+        show_list(window);
         app.set_popup(Popup::None);
         let form = app.get_form();
         let own = STATE.with_borrow(|s| {
@@ -981,6 +997,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     app.on_filter_changed(|| with_window(show_list));
     app.on_open(|id| with_window(|w| sessions::open(w, id.into())));
+    app.on_maintain(|id| with_window(|w| maintain::open(w, id.into())));
+    app.on_choose(|index, on| with_window(|w| maintain::choose(w, index, on)));
+    app.on_plan_job(|job| with_window(|w| maintain::plan(w, job)));
+    app.on_open_files(|id| with_window(|w| files::open(w, id.into())));
+    app.on_pick_file(|entry| with_window(|w| files::pick(w, entry)));
+    app.on_files_up(|| with_window(files::up));
+    app.on_send_files(|| with_window(files::send));
+    app.on_replace_files(|yes| with_window(|w| files::replace(w, yes)));
+    app.on_stop_files(files::stop);
+    app.on_begin_plan(|| with_window(maintain::begin));
+    app.on_cancel_plan(|| with_window(|w| w.global::<App>().set_plan(ui::Plan::default())));
     app.on_star(|id| {
         let found = STATE.with_borrow(|s| {
             let mut c = s
@@ -1059,6 +1086,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         with_window(|w| {
             // shortcut: Slint's own copies of the text are freed but not zeroed, needs a native field.
             w.global::<App>().set_password(SharedString::default());
+            files::closed(w);
             sessions::show_question(w);
         });
     });
@@ -1135,6 +1163,7 @@ mod tests {
             share_clipboard: Some(false),
             login: Some(0),
             gateway: Some("gw".into()),
+            mac: "00:1B:21:3C:4D:5E".into(),
             last_used: None,
         }
     }
@@ -1169,6 +1198,7 @@ mod tests {
             resolution: None,
             login: None,
             gateway: None,
+            mac: String::new(),
             ..example()
         };
         for kind in [Kind::Telnet, Kind::Raw] {

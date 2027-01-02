@@ -263,7 +263,11 @@ pub fn open_files(owner: isize, folder: PathBuf, filter: &str, many: bool) -> Ve
 
 /// Lets the user choose where to save a file. Blocks until the dialog closes.
 pub fn save_file(owner: isize, name: &str) -> Option<PathBuf> {
-    let filter = format!("*.{}", name.rsplit('.').next()?);
+    // Only with an ending of its own, or Windows would add one.
+    let filter = match name.rsplit_once('.') {
+        Some((_, ending)) => format!("*.{ending}"),
+        None => "*.*".into(),
+    };
     let folder = PathBuf::new();
     file_dialog(
         owner,
@@ -288,7 +292,7 @@ fn file_dialog(
     // Room for many files.
     path.resize(0x8000, 0);
     let folder = HSTRING::from(folder.as_path());
-    let extension = HSTRING::from(filter.trim_start_matches("*."));
+    let extension = HSTRING::from(filter.trim_start_matches("*.").trim_matches('*'));
     // What the user sees, and what Windows looks for.
     let filter = HSTRING::from(format!("{filter}\0{filter}\0"));
     let mut dialog = OPENFILENAMEW {

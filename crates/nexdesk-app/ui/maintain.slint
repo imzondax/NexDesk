@@ -1,0 +1,136 @@
+// NexDesk, KG Tech
+import { Tokens, Icons } from "tokens.slint";
+import { Button, Dialog, DialogFooter, Divider, Heading, Icon, Label, Look, Note, Page, Press } from "controls.slint";
+import { App, Job, Popup, Server } from "app.slint";
+
+component Tick inherits Press {
+    in property <bool> on;
+    callback toggled(bool);
+    width: 20px;
+    height: 20px;
+    border-radius: 6px;
+    border-width: on ? 0px : 1px;
+    border-color: Tokens.line-strong;
+    background: on ? Tokens.accent : self.hover ? Tokens.hover : Tokens.surface;
+    accessible-role: checkbox;
+    accessible-checkable: true;
+    accessible-checked: on;
+    clicked => { root.toggled(!root.on); }
+    if root.on: Icon { d: Icons.check; ink: Tokens.on-accent; }
+}
+
+component Line inherits Rectangle {
+    in property <Server> server;
+    callback toggled(bool);
+    TouchArea { clicked => { root.toggled(!root.server.chosen); } }
+    HorizontalLayout {
+        padding-top: 10px;
+        padding-bottom: 10px;
+        spacing: 12px;
+        VerticalLayout { alignment: start; Tick { label: root.server.name; on: root.server.chosen; toggled(on) => { root.toggled(on); } } }
+        VerticalLayout { alignment: start; padding-top: 2px; Icon { d: App.icon(root.server.kind); ink: Tokens.text-2; } }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 2px;
+            Label { text: root.server.name; font-weight: 600; }
+            if App.care-text(root.server.upkeep) != "": Note {
+                text: App.care-text(root.server.upkeep);
+                color: App.care-color(root.server.upkeep);
+                accessible-role: text;
+            }
+        }
+    }
+}
+
+component Choose inherits VerticalLayout {
+    init => { check.focus(); }
+    HorizontalLayout {
+        padding: 14px;
+        padding-left: 24px;
+        padding-bottom: 10px;
+        vertical-stretch: 0;
+        Heading { text: @tr("Maintain servers"); font-size: 20px; horizontal-stretch: 1; vertical-alignment: center; }
+        Button { label: @tr("Close"); icon: Icons.close; look: Look.ghost; clicked => { App.popup = Popup.none; } }
+    }
+    FlexboxLayout {
+        padding-left: 24px;
+        padding-right: 24px;
+        padding-bottom: 14px;
+        spacing: 8px;
+        vertical-stretch: 0;
+        check := Button { text: @tr("Check for updates"); look: Look.primary; clicked => { App.plan-job(Job.check); } }
+        Button { text: @tr("Install updates"); clicked => { App.plan-job(Job.install); } }
+        Button { text: @tr("Restart"); clicked => { App.plan-job(Job.restart); } }
+        Button { text: @tr("Shut down"); look: Look.danger; clicked => { App.plan-job(Job.shut-down); } }
+        Button { text: @tr("Wake"); clicked => { App.plan-job(Job.wake); } }
+    }
+    Divider { }
+    page := Page {
+        preferred-height: content.preferred-height;
+        content := VerticalLayout {
+            width: page.visible-width;
+            padding: 24px;
+            padding-top: 8px;
+            padding-bottom: 8px;
+            alignment: start;
+            if App.servers.length == 0: Note { text: @tr("No remote desktops or SSH servers here."); }
+            if App.servers.length > 1: HorizontalLayout {
+                padding-top: 10px;
+                padding-bottom: 10px;
+                spacing: 12px;
+                Tick { label: @tr("All servers"); on: App.chosen == App.servers.length; toggled(on) => { App.choose(-1, on); } }
+                Label { text: App.chosen == 0 ? @tr("Tick the servers first") : @tr("{} of {} chosen", App.chosen, App.servers.length); color: Tokens.text-2; horizontal-stretch: 1; }
+            }
+            for server[i] in App.servers: VerticalLayout {
+                if i > 0 || App.servers.length > 1: Divider { }
+                Line { server: server; toggled(on) => { App.choose(i, on); } }
+            }
+        }
+    }
+}
+
+component Confirm inherits VerticalLayout {
+    property <bool> install: App.plan.job == Job.install;
+    property <bool> down: App.plan.job == Job.shut-down;
+    init => { cancel.focus(); }
+    page := Page {
+        preferred-height: content.preferred-height;
+        content := VerticalLayout {
+            width: page.visible-width;
+            padding: 24px;
+            spacing: 12px;
+            alignment: start;
+            Heading {
+                text: root.install ? @tr("Install updates on {n} server?" | "Install updates on {n} servers?" % App.plan.count)
+                    : root.down ? @tr("Shut down {n} server?" | "Shut down {n} servers?" % App.plan.count)
+                    : @tr("Restart {n} server?" | "Restart {n} servers?" % App.plan.count);
+                font-size: 20px;
+            }
+            if !root.install: Label { text: App.plan.names; font-weight: 600; wrap: word-wrap; overflow: clip; }
+            if !root.install: Note { text: @tr("Everyone who is signed in is disconnected, and loses what they have not saved."); font-size: 14px; }
+            if root.install && App.plan.linux != "": Label { text: App.plan.linux; font-weight: 600; wrap: word-wrap; overflow: clip; }
+            if root.install && App.plan.linux != "": Note { text: @tr("NexDesk installs all updates. Services may stop for a moment. The server does not restart by itself, and NexDesk tells if it needs to."); font-size: 14px; }
+            if root.install && App.plan.windows != "": Label { text: App.plan.windows; font-weight: 600; wrap: word-wrap; overflow: clip; }
+            if root.install && App.plan.windows != "": Note { text: @tr("Windows does not let other computers install its updates. NexDesk opens the remote desktop, and you start them there in Settings, Windows Update."); font-size: 14px; }
+            if !root.install && App.plan.maybe-proxmox != "": Note { text: @tr("If it runs Proxmox, all its virtual machines go down too: {}", App.plan.maybe-proxmox); font-size: 14px; color: Tokens.warn; }
+            if root.down && App.plan.no-mac != "": Note { text: @tr("NexDesk cannot wake these, because it does not know their MAC address: {}", App.plan.no-mac); font-size: 14px; color: Tokens.warn; }
+            if root.down: Note { text: @tr("Waking a server over the network is never certain. Make sure that someone can turn it on by hand."); font-size: 14px; }
+        }
+    }
+    DialogFooter {
+        Rectangle { horizontal-stretch: 1; }
+        cancel := Button { text: @tr("Cancel"); clicked => { App.cancel-plan(); } }
+        Button {
+            text: root.install ? @tr("Install updates") : root.down ? @tr("Shut down") : @tr("Restart");
+            look: root.install ? Look.primary : Look.solid-danger;
+            clicked => { App.begin-plan(); }
+        }
+    }
+}
+
+export component Maintain inherits Dialog {
+    dialog-width: App.plan.job == Job.none ? 720px : 540px;
+    dismissed => { if (App.plan.job == Job.none) { App.popup = Popup.none; } else { App.cancel-plan(); } }
+    if App.plan.job == Job.none: Choose { }
+    if App.plan.job != Job.none: Confirm { }
+}

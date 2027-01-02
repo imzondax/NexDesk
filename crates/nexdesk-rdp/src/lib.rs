@@ -1,14 +1,20 @@
 // NexDesk, KG Tech
 //! RDP sessions and terminals as native child windows, behind an engine-neutral interface.
+mod files;
 mod line;
 mod log;
 mod mstscax;
+mod remote;
 mod ssh;
 mod terminal;
+mod wake;
 
+pub use files::{Entry, Files, inside};
 pub use line::{Line, open_line, serial_ports};
 pub use mstscax::MstscaxEngine;
+pub use remote::{Done, Progress, REMOTING, Task, Trouble, linux, windows};
 pub use ssh::{Ask, Question, SshTarget, askpass, open_ssh};
+pub use wake::{find_mac, wake};
 use zeroize::Zeroizing;
 
 /// The RD Gateway or the SSH jump host, and how to sign in there.

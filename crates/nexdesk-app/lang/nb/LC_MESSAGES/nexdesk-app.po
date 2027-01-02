@@ -735,3 +735,206 @@ msgid "Used by {n} connection. No saved password"
 msgid_plural "Used by {n} connections. No saved password"
 msgstr[0] "Brukes av {n} tilkobling. Ikke noe lagret passord"
 msgstr[1] "Brukes av {n} tilkoblinger. Ikke noe lagret passord"
+
+msgid "MAC address for Wake on LAN"
+msgstr "MAC-adresse for Wake on LAN"
+
+msgid "Write 12 digits, 0 to 9 and A to F."
+msgstr "Skriv 12 tegn, 0 til 9 og A til F."
+
+msgid "Optional. NexDesk fills it in when you maintain the server while it is on and in the same network as this computer."
+msgstr "Valgfritt. NexDesk fyller den ut når du vedlikeholder serveren mens den er på og i samme nettverk som denne datamaskinen."
+
+msgid "Maintain"
+msgstr "Vedlikehold"
+
+msgid "Maintain servers"
+msgstr "Vedlikehold servere"
+
+msgid "Maintain {}"
+msgstr "Vedlikehold {}"
+
+msgid "Install updates"
+msgstr "Installer oppdateringer"
+
+msgid "Restart"
+msgstr "Start på nytt"
+
+msgid "Shut down"
+msgstr "Slå av"
+
+msgid "Wake"
+msgstr "Vekk"
+
+msgid "No remote desktops or SSH servers here."
+msgstr "Ingen eksterne skrivebord eller SSH-servere her."
+
+msgid "All servers"
+msgstr "Alle servere"
+
+msgid "Tick the servers first"
+msgstr "Kryss av for serverne først"
+
+msgid "{} of {} chosen"
+msgstr "{} av {} valgt"
+
+msgid "Everyone who is signed in is disconnected, and loses what they have not saved."
+msgstr "Alle som er pålogget, blir koblet fra og mister det de ikke har lagret."
+
+msgid "NexDesk installs all updates. Services may stop for a moment. The server does not restart by itself, and NexDesk tells if it needs to."
+msgstr "NexDesk installerer alle oppdateringer. Tjenester kan stoppe et øyeblikk. Serveren starter ikke på nytt av seg selv, og NexDesk sier fra hvis den trenger det."
+
+msgid "Windows does not let other computers install its updates. NexDesk opens the remote desktop, and you start them there in Settings, Windows Update."
+msgstr "Windows lar ikke andre datamaskiner installere oppdateringer. NexDesk åpner det eksterne skrivebordet, og du starter dem der under Innstillinger, Windows Update."
+
+msgid "If it runs Proxmox, all its virtual machines go down too: {}"
+msgstr "Hvis den kjører Proxmox, går alle de virtuelle maskinene ned også: {}"
+
+msgid "NexDesk cannot wake these, because it does not know their MAC address: {}"
+msgstr "NexDesk kan ikke vekke disse, fordi MAC-adressen er ukjent: {}"
+
+msgid "Waking a server over the network is never certain. Make sure that someone can turn it on by hand."
+msgstr "Det er aldri sikkert at en server kan vekkes over nettverket. Sørg for at noen kan slå den på for hånd."
+
+msgid "Restart needed"
+msgstr "Må startes på nytt"
+
+msgid "Up to date"
+msgstr "Oppdatert"
+
+msgid "Could not check"
+msgstr "Kunne ikke sjekke"
+
+msgid "Waiting"
+msgstr "Venter"
+
+msgid "Looking for updates. This can take some minutes."
+msgstr "Ser etter oppdateringer. Dette kan ta noen minutter."
+
+msgid "Installing, {} %"
+msgstr "Installerer, {} %"
+
+msgid "Preparing to install"
+msgstr "Forbereder installasjonen"
+
+msgid "Asking the server to restart"
+msgstr "Ber serveren starte på nytt"
+
+msgid "Asking the server to shut down"
+msgstr "Ber serveren slå seg av"
+
+msgid "Waking. NexDesk waits up to 5 minutes for an answer."
+msgstr "Vekker. NexDesk venter opptil 5 minutter på svar."
+
+msgid "The server is restarting"
+msgstr "Serveren starter på nytt"
+
+msgid "The server is shutting down"
+msgstr "Serveren slår seg av"
+
+msgid "The server is on"
+msgstr "Serveren er på"
+
+msgid "Start the updates in the remote desktop: Settings, Windows Update"
+msgstr "Start oppdateringene i det eksterne skrivebordet: Innstillinger, Windows Update"
+
+msgid "The server does not answer. It may be off."
+msgstr "Serveren svarer ikke. Den kan være av."
+
+msgid "No answer after 5 minutes. Wake on LAN must be on in the server’s BIOS and network card, and the server must be in the same network as this computer."
+msgstr "Ingen svar etter 5 minutter. Wake on LAN må være på i serverens BIOS og nettverkskort, og serveren må være i samme nettverk som denne datamaskinen."
+
+msgid "The server did not accept the login. NexDesk has forgotten a wrong password. Try again to write the right one."
+msgstr "Serveren godtok ikke påloggingen. NexDesk har glemt et feil passord. Prøv igjen for å skrive det riktige."
+
+msgid "The jump host did not accept the login."
+msgstr "Hoppverten godtok ikke påloggingen."
+
+msgid "Not tried, because another server refused the same login. This keeps the account from being locked."
+msgstr "Ikke prøvd, fordi en annen server avviste den samme påloggingen. Slik blir ikke kontoen låst."
+
+msgid "Access denied. The user must be an administrator on the server."
+msgstr "Ingen tilgang. Brukeren må være administrator på serveren."
+
+msgid "The server cannot prove who it is. With an IP address, or outside a domain, it needs PowerShell remoting over HTTPS (port 5986), or you must add it to “TrustedHosts” on this computer yourself."
+msgstr "Serveren kan ikke bevise hvem den er. Med IP-adresse, eller utenfor et domene, trenger den ekstern PowerShell over HTTPS (port 5986), eller du må selv legge den til i «TrustedHosts» på denne datamaskinen."
+
+msgid "The server is on, but PowerShell remoting does not answer (port 5985 or 5986). It is off, or a firewall stops it."
+msgstr "Serveren er på, men ekstern PowerShell svarer ikke (port 5985 eller 5986). Det er slått av, eller en brannmur stopper det."
+
+msgid "Not possible through an RD Gateway. Open the remote desktop instead."
+msgstr "Ikke mulig gjennom en RD Gateway. Åpne det eksterne skrivebordet i stedet."
+
+msgid "You have not approved this server’s key yet. Connect to it once, and then try again."
+msgstr "Du har ikke godkjent nøkkelen til denne serveren ennå. Koble til den én gang, og prøv igjen."
+
+msgid "The server’s key has changed. Connect to it to see the old and the new key."
+msgstr "Nøkkelen til serveren er endret. Koble til den for å se den gamle og den nye nøkkelen."
+
+msgid "The user must be root or allowed to use sudo with its password. {}"
+msgstr "Brukeren må være root eller ha lov til å bruke sudo med passordet sitt. {}"
+
+msgid "Proxmox refused, because the server has no subscription. In Proxmox, under Updates, Repositories, turn off the enterprise source or add the one without subscription."
+msgstr "Proxmox avviste det, fordi serveren ikke har abonnement. Slå av enterprise-kilden i Proxmox under Updates, Repositories, og bruk kilden uten abonnement."
+
+msgid "The server does not use apt. NexDesk can only update Ubuntu, Debian and Proxmox."
+msgstr "Serveren bruker ikke apt. NexDesk kan bare oppdatere Ubuntu, Debian og Proxmox."
+
+msgid "Windows’ SSH client is missing or too old."
+msgstr "SSH-klienten i Windows mangler eller er for gammel."
+
+msgid "The MAC address is missing. Write it in the connection, or open this page while the server is on."
+msgstr "MAC-adressen mangler. Skriv den i tilkoblingen, eller åpne denne siden mens serveren er på."
+
+msgid "It did not work. {}"
+msgstr "Det gikk ikke. {}"
+
+msgid "{n} update"
+msgid_plural "{n} updates"
+msgstr[0] "{n} oppdatering"
+msgstr[1] "{n} oppdateringer"
+
+msgid "Install updates on {n} server?"
+msgid_plural "Install updates on {n} servers?"
+msgstr[0] "Vil du installere oppdateringer på {n} server?"
+msgstr[1] "Vil du installere oppdateringer på {n} servere?"
+
+msgid "Shut down {n} server?"
+msgid_plural "Shut down {n} servers?"
+msgstr[0] "Vil du slå av {n} server?"
+msgstr[1] "Vil du slå av {n} servere?"
+
+msgid "Restart {n} server?"
+msgid_plural "Restart {n} servers?"
+msgstr[0] "Vil du starte {n} server på nytt?"
+msgstr[1] "Vil du starte {n} servere på nytt?"
+
+msgid "Files"
+msgstr "Filer"
+
+msgid "Files on {}"
+msgstr "Filer på {}"
+
+msgid "Up one folder"
+msgstr "Opp en mappe"
+
+msgid "The folder is empty."
+msgstr "Mappen er tom."
+
+msgid "These are on the server already. Do you want to replace them?"
+msgstr "Disse finnes allerede på serveren. Vil du erstatte dem?"
+
+msgid "Copying, {} %"
+msgstr "Kopierer, {} %"
+
+msgid "Working"
+msgstr "Arbeider"
+
+msgid "Click a file to save it on this computer."
+msgstr "Klikk på en fil for å lagre den på denne datamaskinen."
+
+msgid "Stop"
+msgstr "Stopp"
+
+msgid "Send files"
+msgstr "Send filer"

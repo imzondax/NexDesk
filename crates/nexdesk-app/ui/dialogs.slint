@@ -249,6 +249,17 @@ export component Editor inherits Dialog {
                 }
                 Note { text: App.gateway-text(); }
             }
+            if root.rdp || root.ssh: VerticalLayout {
+                spacing: 8px;
+                Field {
+                    label: @tr("MAC address for Wake on LAN");
+                    text <=> App.form.mac;
+                    mono: true;
+                    placeholder: "00:1B:21:3C:4D:5E";
+                    problem: App.problem == Problem.mac ? @tr("Write 12 digits, 0 to 9 and A to F.") : "";
+                }
+                Note { text: @tr("Optional. NexDesk fills it in when you maintain the server while it is on and in the same network as this computer."); }
+            }
             if root.rdp: VerticalLayout {
                 spacing: 6px;
                 Label { text: @tr("Display"); font-size: 13px; font-weight: 600; }

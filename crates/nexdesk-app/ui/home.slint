@@ -1,7 +1,7 @@
 // NexDesk, KG Tech
 import { Tokens, Icons } from "tokens.slint";
 import { Button, Divider, Dot, Heading, Icon, Input, Label, Look, Note, Page, Press, Reach, Status } from "controls.slint";
-import { App, Item } from "app.slint";
+import { App, Item, Kind } from "app.slint";
 
 component Card inherits Press {
     in property <Item> item;
@@ -63,6 +63,7 @@ component Row inherits Rectangle {
     // The keyboard must not stay on a button that now belongs to another connection.
     changed index => {
         star.drop-focus();
+        care.drop-focus();
         edit.drop-focus();
         open.drop-focus();
     }
@@ -86,7 +87,7 @@ component Row inherits Rectangle {
                     alignment: center;
                     star := Button {
                         tab-stop: false;
-                        tab-pressed(back) => { if (back) { return root.leave(true); } edit.focus(); return accept; }
+                        tab-pressed(back) => { if (back) { return root.leave(true); } if (care.possible) { care.focus(); } else { edit.focus(); } return accept; }
                         label: root.item.favourite ? @tr("Remove {} from favourites", root.item.name) : @tr("Add {} to favourites", root.item.name);
                         look: Look.ghost;
                         icon: Icons.star;
@@ -97,8 +98,16 @@ component Row inherits Rectangle {
                         clicked => { App.star(root.item.id); }
                     }
                 }
-                Label { text: root.item.name; font-weight: 600; min-width: 0px; }
-                if root.item.status != Status.none || root.item.reach != Reach.unknown: VerticalLayout { alignment: center; Dot { status: root.item.status; reach: root.item.reach; } }
+                VerticalLayout {
+                    alignment: center;
+                    HorizontalLayout {
+                        spacing: 10px;
+                        alignment: start;
+                        Label { text: root.item.name; font-weight: 600; min-width: 0px; }
+                        if root.item.status != Status.none || root.item.reach != Reach.unknown: VerticalLayout { alignment: center; Dot { status: root.item.status; reach: root.item.reach; } }
+                    }
+                    if App.care-short(root.item.upkeep) != "": Label { text: App.care-short(root.item.upkeep); font-size: 12px; color: App.care-color(root.item.upkeep); min-width: 0px; }
+                }
                 Rectangle { horizontal-stretch: 1; }
             }
             if root.columns.all: HorizontalLayout {
@@ -125,12 +134,25 @@ component Row inherits Rectangle {
                 spacing: 4px;
                 VerticalLayout {
                     alignment: center;
+                    care := Button {
+                        property <bool> possible: root.item.kind == Kind.rdp || root.item.kind == Kind.ssh;
+                        tab-stop: false;
+                        visible: self.possible;
+                        label: @tr("Maintain {}", root.item.name);
+                        icon: Icons.power;
+                        look: Look.ghost;
+                        tab-pressed(back) => { if (back) { star.focus(); } else { edit.focus(); } return accept; }
+                        clicked => { if (self.possible) { App.maintain(root.item.id); } }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
                     edit := Button {
                         tab-stop: false;
                         label: @tr("Edit {}", root.item.name);
                         icon: Icons.edit;
                         look: Look.ghost;
-                        tab-pressed(back) => { if (back) { star.focus(); } else { open.focus(); } return accept; }
+                        tab-pressed(back) => { if (!back) { open.focus(); } else if (care.possible) { care.focus(); } else { star.focus(); } return accept; }
                         clicked => { App.edit(root.item.id); }
                     }
                 }
@@ -154,13 +176,15 @@ export component Home inherits Page {
     // Less important columns go first when the window is narrow.
     property <length> table: self.visible-width - 2 * edge;
     property <length> edge: self.visible-width < 760px ? 16px : 32px;
+    // Without the third button on each line.
+    property <length> shared: table - 38px;
     property <bool> all-columns: table >= 820px;
     property <bool> show-user: table >= 600px;
-    property <length> name-width: table * (all-columns ? 0.23 : show-user ? 0.34 : 0.42);
-    property <length> host-width: table * (all-columns ? 0.20 : show-user ? 0.25 : 0.30);
-    property <length> user-width: table * (all-columns ? 0.14 : 0.19);
-    property <length> type-width: table * 0.16;
-    property <length> used-width: table * 0.10;
+    property <length> name-width: shared * (all-columns ? 0.23 : show-user ? 0.34 : 0.42);
+    property <length> host-width: shared * (all-columns ? 0.20 : show-user ? 0.25 : 0.30);
+    property <length> user-width: shared * (all-columns ? 0.14 : 0.19);
+    property <length> type-width: shared * 0.16;
+    property <length> used-width: shared * 0.10;
     property <bool> show-top: App.filter == "all" && App.query == "" && App.top.length > 0;
     property <int> columns: max(1, min(4, floor((table + 12px) / 207px)));
 
@@ -199,6 +223,12 @@ export component Home inherits Page {
                 label: @tr("Group defaults");
                 icon: Icons.settings;
                 clicked => { App.edit-group(); }
+            }
+            if App.rows.length > 0: Button {
+                text: root.all-columns ? @tr("Maintain") : "";
+                label: @tr("Maintain servers");
+                icon: Icons.power;
+                clicked => { App.maintain(0); }
             }
             Button { text: @tr("New connection"); icon: Icons.plus; look: Look.primary; clicked => { App.new-connection(); } }
         }

@@ -1,0 +1,85 @@
+// NexDesk, KG Tech
+import { Tokens, Icons } from "tokens.slint";
+import { Button, Dialog, DialogFooter, Divider, Heading, Icon, Label, Look, Note, Page, Press } from "controls.slint";
+import { App, Popup } from "app.slint";
+
+component Line inherits Press {
+    in property <string> icon;
+    in property <string> text;
+    label: text;
+    height: 38px;
+    border-radius: Tokens.control;
+    background: self.hover ? Tokens.hover : transparent;
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 12px;
+        VerticalLayout { alignment: center; Icon { d: root.icon; ink: Tokens.text-2; } }
+        Label { text: root.text; horizontal-stretch: 1; min-width: 0px; }
+    }
+}
+
+export component FilesDialog inherits Dialog {
+    property <bool> asking: App.files-replace != "";
+    dialog-width: 600px;
+    dismissed => { if (asking) { App.replace-files(false); } else { App.popup = Popup.none; } }
+    init => { close.focus(); }
+    HorizontalLayout {
+        padding: 14px;
+        padding-left: 24px;
+        padding-bottom: 4px;
+        vertical-stretch: 0;
+        Heading { text: @tr("Files on {}", App.files-name); font-size: 20px; horizontal-stretch: 1; vertical-alignment: center; overflow: elide; min-width: 0px; }
+        close := Button { label: @tr("Close"); icon: Icons.close; look: Look.ghost; clicked => { App.popup = Popup.none; } }
+    }
+    HorizontalLayout {
+        padding-left: 24px;
+        padding-right: 24px;
+        padding-bottom: 12px;
+        vertical-stretch: 0;
+        Label { text: App.files-path; font-family: Tokens.mono; font-size: 12.5px; color: Tokens.text-2; min-width: 0px; }
+    }
+    Divider { }
+    if root.asking: VerticalLayout {
+        padding: 24px;
+        spacing: 12px;
+        Note { text: @tr("These are on the server already. Do you want to replace them?"); font-size: 14px; }
+        Label { text: App.files-replace; font-weight: 600; wrap: word-wrap; overflow: clip; }
+    }
+    if !root.asking: page := Page {
+        preferred-height: 400px;
+        VerticalLayout {
+            width: page.visible-width;
+            padding: 12px;
+            alignment: start;
+            if App.files-path != "" && App.files-path != "/": Line {
+                text: @tr("Up one folder");
+                icon: Icons.previous;
+                clicked => { if (!App.files-busy) { App.files-up(); } }
+            }
+            for entry in App.files: Line {
+                text: entry.name;
+                icon: entry.folder ? Icons.folder : Icons.file;
+                clicked => { if (!App.files-busy) { App.pick-file(entry); } }
+            }
+            if App.files.length == 0 && !App.files-busy && App.files-path != "": Note { text: "   " + @tr("The folder is empty."); }
+        }
+    }
+    DialogFooter {
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            Note {
+                text: App.files-trouble-text() != "" ? App.files-trouble-text()
+                    : root.asking ? ""
+                    : App.files-busy ? (App.files-percent > 0 ? @tr("Copying, {} %", App.files-percent) : @tr("Working")) : @tr("Click a file to save it on this computer.");
+                color: App.files-trouble-text() != "" ? Tokens.bad : Tokens.text-2;
+                accessible-role: text;
+            }
+        }
+        if root.asking: Button { init => { self.focus(); } text: @tr("Cancel"); clicked => { App.replace-files(false); } }
+        if root.asking: Button { text: @tr("Replace"); look: Look.solid-danger; clicked => { App.replace-files(true); } }
+        if !root.asking && App.files-busy && App.files-percent > 0: Button { text: @tr("Stop"); clicked => { App.stop-files(); } }
+        if !root.asking && !App.files-busy && App.files-path != "": Button { text: @tr("Send files"); look: Look.primary; clicked => { App.send-files(); } }
+    }
+}

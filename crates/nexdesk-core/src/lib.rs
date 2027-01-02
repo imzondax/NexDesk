@@ -6,7 +6,8 @@ mod storage;
 mod transfer;
 
 pub use model::{
-    Connection, Defaults, Gateway, InvalidConnection, Kind, Login, Serial, parse_tags,
+    Connection, Defaults, Gateway, InvalidConnection, Kind, Login, Serial, mac_text, parse_mac,
+    parse_tags,
 };
 pub use search::fuzzy;
 pub use storage::{Storage, StorageError};

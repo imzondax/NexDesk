@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use thiserror::Error;
 
-const SCHEMA_VERSION: i64 = 7;
+const SCHEMA_VERSION: i64 = 8;
 const DAY: i64 = 86_400;
 /// A use counts half as much after this many days.
 const HALF_LIFE_DAYS: f64 = 14.0;
@@ -114,6 +114,9 @@ impl Storage {
                 ALTER TABLE connection DROP COLUMN share_clipboard;",
             )?;
         }
+        if version < 8 {
+            tx.execute_batch("ALTER TABLE connection ADD COLUMN mac TEXT NOT NULL DEFAULT '';")?;
+        }
         tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         tx.commit()?;
         Ok(Self { db })
@@ -144,11 +147,12 @@ impl Storage {
             serial_text(c.serial),
             c.share_clipboard,
             c.login,
-            c.gateway
+            c.gateway,
+            c.mac
         ];
         let Some(id) = c.id else {
             self.db.execute(
-                "INSERT INTO connection VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20)",
+                "INSERT INTO connection VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21)",
                 values,
             )?;
             return Ok(self.db.last_insert_rowid());
@@ -157,7 +161,7 @@ impl Storage {
             "UPDATE connection SET name=?2, host=?3, port=?4, username=?5, domain=?6, grp=?7,
              tags=?8, favourite=?9, width=?10, height=?11, fullscreen=?12, require_nla=?13,
              share_drives=?14, kind=?15, key_file=?16, serial=?17, clipboard=?18, login=?19,
-             gateway=?20 WHERE id=?1",
+             gateway=?20, mac=?21 WHERE id=?1",
             values,
         )?;
         if changed == 0 {
@@ -165,6 +169,15 @@ impl Storage {
         } else {
             Ok(id)
         }
+    }
+
+    /// Remembers the network card of a server, unless there already is one or the server has changed.
+    pub fn learn_mac(&self, id: i64, host: &str, mac: &str) -> Result<(), StorageError> {
+        self.db.execute(
+            "UPDATE connection SET mac=?3 WHERE id=?1 AND host=?2 AND mac=''",
+            params![id, host, mac],
+        )?;
+        Ok(())
     }
 
     /// Deletes a connection together with its usage history.
@@ -317,7 +330,7 @@ impl Storage {
 
         let mut query = self.db.prepare(
             "SELECT id, name, host, port, username, domain, grp, tags, favourite, width, height,
-             fullscreen, require_nla, share_drives, clipboard, kind, key_file, serial, login, gateway,
+             fullscreen, require_nla, share_drives, clipboard, kind, key_file, serial, login, gateway, mac,
              (SELECT max(used_at) FROM usage WHERE connection_id = id) FROM connection",
         )?;
         let mut all = query
@@ -342,7 +355,8 @@ impl Storage {
                     serial: parse_serial(r.get_ref(17)?.as_str()?),
                     login: r.get(18)?,
                     gateway: r.get(19)?,
-                    last_used: r.get(20)?,
+                    mac: r.get(20)?,
+                    last_used: r.get(21)?,
                 })
             })?
             .collect::<Result<Vec<_>, _>>()?;
@@ -429,6 +443,7 @@ mod tests {
                 stop_bits: 1,
                 flow: 3,
             },
+            mac: "00:1B:21:3C:4D:5E".into(),
             last_used: None,
         };
         c.id = Some(s.save(c.clone()).unwrap());
@@ -452,6 +467,18 @@ mod tests {
             s.save(c.clone()).unwrap();
             assert_eq!(s.ranked(NOW).unwrap(), [c.clone()]);
         }
+    }
+
+    #[test]
+    fn a_learned_network_card_never_replaces_one_that_is_there() {
+        let s = storage();
+        let id = s.save(named("a")).unwrap();
+        let mac = || s.ranked(NOW).unwrap().remove(0).mac;
+        s.learn_mac(id, "other", "00:00:00:00:00:02").unwrap();
+        assert_eq!(mac(), "");
+        s.learn_mac(id, "srv", "00:00:00:00:00:02").unwrap();
+        s.learn_mac(id, "srv", "00:00:00:00:00:04").unwrap();
+        assert_eq!(mac(), "00:00:00:00:00:02");
     }
 
     #[test]

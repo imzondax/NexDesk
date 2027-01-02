@@ -2,6 +2,7 @@
 //! SSH through Windows' own ssh.exe. Its questions come back to NexDesk through SSH_ASKPASS: ssh.exe
 //! starts nexdesk.exe with the question, and that copy passes it on through a named pipe.
 use crate::mstscax::{Session, Shared, WM_SYNC, lock, post};
+use crate::remote::{Trouble, talk};
 use crate::terminal::{self, Source};
 use crate::{Bounds, Event, Failure, Gateway, RdpSession};
 use alacritty_terminal::tty;
@@ -12,7 +13,7 @@ use std::io::{self, BufRead, BufReader, Read, Write};
 use std::os::windows::io::{AsRawHandle, FromRawHandle};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{ChildStdin, Command};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -98,29 +99,8 @@ fn run(
             ..Default::default()
         });
     };
-    // Shared, because a changed key ends the first attempt before anyone asks for the password.
-    let hop = |host: &str, port, user: &str, password| Hop {
-        user: user.to_owned(),
-        host: host.to_owned(),
-        name: server_name(host, port),
-        password: Arc::new(Password {
-            saved: Mutex::new(password),
-            ..Default::default()
-        }),
-    };
-    let password = std::mem::take(&mut target.password);
-    let mut hops = vec![hop(&target.host, target.port, &target.username, password)];
-    if let Some(jump) = &mut target.jump {
-        let password = std::mem::take(&mut jump.password);
-        hops.push(hop(&jump.host, jump.port, &jump.username, password));
-    }
-    let failed = |log: &str, hop: &Hop| {
-        let mut failure = failure(log, !target.key_file.is_empty());
-        // ssh.exe asks for a key's password only after the server has accepted the key.
-        failure.wrong_password = failure.bad_login && hop.password.used.load(Relaxed);
-        failure.gateway = hop.name != hops[0].name;
-        failure
-    };
+    let hops = hops(&mut target);
+    let failed = |log: &str, hop: &Hop| failed(&target, &hops, log, hop);
     let mut trusted = None;
     loop {
         let log = std::env::temp_dir().join(format!("nexdesk-{}.log", unguessable()));
@@ -129,12 +109,7 @@ fn run(
         let ended = connect(
             parent, &target, &hops, shared, ask, on_event, &ssh, &log, &marker, &trusted,
         );
-        let read = |log: &Path| {
-            let text = std::fs::read(log);
-            let _ = std::fs::remove_file(log);
-            text.map_or(String::new(), |b| String::from_utf8_lossy(&b).into_owned())
-        };
-        let (text, jump_text) = (read(&log), read(&jump_log(&log)));
+        let (text, jump_text) = (take_log(&log), take_log(&jump_log(&log)));
         let _ = std::fs::remove_file(&marker);
         let exit = match ended {
             Err(e) => {
@@ -180,6 +155,145 @@ fn run(
     }
 }
 
+/// The server and the jump host, with the passwords from the target.
+fn hops(target: &mut SshTarget) -> Vec<Hop> {
+    // Shared, because a changed key ends the first attempt before anyone asks for the password.
+    let hop = |host: &str, port, user: &str, password| Hop {
+        user: user.to_owned(),
+        host: host.to_owned(),
+        name: server_name(host, port),
+        password: Arc::new(Password {
+            saved: Mutex::new(password),
+            ..Default::default()
+        }),
+    };
+    let password = std::mem::take(&mut target.password);
+    let mut hops = vec![hop(&target.host, target.port, &target.username, password)];
+    if let Some(jump) = &mut target.jump {
+        let password = std::mem::take(&mut jump.password);
+        hops.push(hop(&jump.host, jump.port, &jump.username, password));
+    }
+    hops
+}
+
+fn failed(target: &SshTarget, hops: &[Hop], log: &str, hop: &Hop) -> Failure {
+    let mut failure = failure(log, !target.key_file.is_empty());
+    // ssh.exe asks for a key's password only after the server has accepted the key.
+    failure.wrong_password = failure.bad_login && hop.password.used.load(Relaxed);
+    failure.gateway = hop.name != hops[0].name;
+    failure
+}
+
+/// What ssh.exe wrote in its log, which is deleted.
+fn take_log(log: &Path) -> String {
+    let text = std::fs::read(log);
+    let _ = std::fs::remove_file(log);
+    text.map_or(String::new(), |b| String::from_utf8_lossy(&b).into_owned())
+}
+
+/// Runs a command on the server without a terminal. Asks the user nothing: a server whose key is not approved yet is refused. Blocks.
+pub(crate) fn command(
+    mut target: SshTarget,
+    passphrase: Option<Zeroizing<Vec<u16>>>,
+    command: &str,
+    conversation: impl FnOnce(ChildStdin, &mut dyn BufRead) -> io::Result<()>,
+) -> Result<(), Trouble> {
+    let ssh = installed().ok_or(Trouble::NoSsh)?;
+    let other = |e: io::Error| Trouble::Other(e.to_string());
+    let hops = hops(&mut target);
+    let new_key = Arc::new(AtomicBool::new(false));
+    let asked = new_key.clone();
+    let ask: Ask = Arc::new(move |question| match question {
+        Question::Passphrase => passphrase.clone(),
+        question => {
+            asked.fetch_or(matches!(question, Question::NewServer { .. }), Relaxed);
+            None
+        }
+    });
+    let log = std::env::temp_dir().join(format!("nexdesk-{}.log", unguessable()));
+    let exit = {
+        let questions =
+            questions(&target, &hops, &Shared::default(), &ask, &None).map_err(other)?;
+        let mut program = Command::new(&ssh);
+        program
+            .args(arguments(&ssh, &target, &log, None))
+            .arg(command);
+        program.envs(questions.env.iter().map(|(k, v)| (*k, v)));
+        talk(&mut program, conversation)
+    };
+    let (text, jump_text) = (take_log(&log), take_log(&jump_log(&log)));
+    if signed_in(&text) && exit.map_err(other)? != Some(255) {
+        return Ok(());
+    }
+    if new_key.load(Relaxed) {
+        return Err(Trouble::NewKey);
+    }
+    let failure = match hops.get(1) {
+        Some(jump) if !signed_in(&jump_text) => match changed_key(&jump_text) {
+            Some(_) => return Err(Trouble::ChangedKey),
+            None => failed(&target, &hops, &jump_text, jump),
+        },
+        Some(_) if let Some(refused) = not_forwarded(&jump_text) => refused,
+        _ if changed_key(&text).is_some() => return Err(Trouble::ChangedKey),
+        _ => failed(&target, &hops, &text, &hops[0]),
+    };
+    Err(match failure {
+        f if f.bad_login => Trouble::Refused {
+            gateway: f.gateway,
+            wrong_password: f.wrong_password,
+        },
+        f if f.unreachable => Trouble::Unreachable,
+        f => Trouble::Other(f.text),
+    })
+}
+
+/// Answers what ssh.exe asks, until it is dropped.
+struct Questions {
+    env: [(&'static str, String); 3],
+    done: Arc<AtomicBool>,
+}
+
+impl Drop for Questions {
+    fn drop(&mut self) {
+        self.done.store(true, Relaxed);
+        // Wakes the helper, so it ends.
+        let _ = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&self.env[2].1);
+    }
+}
+
+fn questions(
+    target: &SshTarget,
+    hops: &[Hop],
+    shared: &Shared,
+    ask: &Ask,
+    trusted: &Option<(String, String)>,
+) -> io::Result<Questions> {
+    if let Some(folder) = target.known_hosts.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    let helper = Helper {
+        hops: hops.to_vec(),
+        trusted: trusted.clone(),
+        ask: ask.clone(),
+        shared: shared.clone(),
+        done: Arc::default(),
+    };
+    let done = helper.done.clone();
+    let pipe = format!(r"\\.\pipe\nexdesk-{}", unguessable());
+    let program = std::env::current_exe()?;
+    let server = create_pipe(&pipe)?;
+    std::thread::spawn(move || helper.listen(server));
+    let env = [
+        ("SSH_ASKPASS", program.to_string_lossy().into_owned()),
+        ("SSH_ASKPASS_REQUIRE", "force".into()),
+        (PIPE, pipe),
+    ];
+    Ok(Questions { env, done })
+}
+
 #[allow(clippy::too_many_arguments)]
 fn connect(
     parent: isize,
@@ -193,33 +307,17 @@ fn connect(
     marker: &Path,
     trusted: &Option<(String, String)>,
 ) -> io::Result<Option<i32>> {
-    if let Some(folder) = target.known_hosts.parent() {
-        std::fs::create_dir_all(folder)?;
-    }
-    let helper = Helper {
-        hops: hops.to_vec(),
-        trusted: trusted.clone(),
-        ask: ask.clone(),
-        shared: shared.clone(),
-        done: Arc::default(),
-    };
-    let done = helper.done.clone();
-    let pipe = format!(r"\\.\pipe\nexdesk-{}", unguessable());
-    let server = create_pipe(&pipe)?;
-    std::thread::spawn(move || helper.listen(server));
-
-    let text = |path: &Path| path.to_string_lossy().into_owned();
-    let env = [
-        ("SSH_ASKPASS", text(&std::env::current_exe()?)),
-        ("SSH_ASKPASS_REQUIRE", "force".into()),
-        (PIPE, pipe.clone()),
-    ];
+    let questions = questions(target, hops, shared, ask, trusted)?;
+    let env = questions
+        .env
+        .iter()
+        .map(|(k, v)| ((*k).to_owned(), v.clone()));
     let options = tty::Options {
         shell: Some(tty::Shell::new(
-            text(ssh),
-            arguments(ssh, target, log, marker),
+            ssh.to_string_lossy().into_owned(),
+            arguments(ssh, target, log, Some(marker)),
         )),
-        env: env.map(|(k, v)| (k.to_owned(), v)).into(),
+        env: env.collect(),
         escape_args: true,
         ..Default::default()
     };
@@ -232,16 +330,13 @@ fn connect(
         waiting
     };
     let copy = target.log.as_ref().map(File::try_clone).transpose()?;
-    let result = terminal::run(
+    terminal::run(
         parent,
         shared,
         Source::Program(&options),
         copy,
         Box::new(tick),
-    );
-    done.store(true, Relaxed);
-    let _ = OpenOptions::new().read(true).write(true).open(pipe); // Wakes the helper, so it ends.
-    result
+    )
 }
 
 /// ssh.exe replaces %-codes in paths, and a backslash means something else inside quotes.
@@ -253,12 +348,14 @@ fn jump_log(log: &Path) -> PathBuf {
     log.with_extension("jump")
 }
 
-fn arguments(ssh: &Path, target: &SshTarget, log: &Path, marker: &Path) -> Vec<String> {
+fn arguments(ssh: &Path, target: &SshTarget, log: &Path, marker: Option<&Path>) -> Vec<String> {
     let mut list = options(target, log);
     let mut option = |text: String| list.extend(["-o".into(), text]);
-    option("PermitLocalCommand=yes".into());
-    let marker = for_ssh(&marker.to_string_lossy());
-    option(format!("LocalCommand=echo >\"{marker}\""));
+    if let Some(marker) = marker {
+        option("PermitLocalCommand=yes".into());
+        let marker = for_ssh(&marker.to_string_lossy());
+        option(format!("LocalCommand=echo >\"{marker}\""));
+    }
     if let Some(jump) = &target.jump {
         // Not ssh.exe's own -J: that one reads and trusts another list of known servers.
         let mut command = vec![ssh.to_string_lossy().replace('\\', "/")];
@@ -323,12 +420,16 @@ fn options(target: &SshTarget, log: &Path) -> Vec<String> {
     list
 }
 
-fn system_tool(name: &str) -> PathBuf {
+pub(crate) fn system_folder() -> PathBuf {
     let mut folder = [0; 260];
     // SAFETY: fills a buffer of our own and returns how much of it was used.
     let length = unsafe { GetSystemDirectoryW(Some(&mut folder)) } as usize;
     let folder = String::from_utf16_lossy(&folder[..length.min(260)]);
-    Path::new(&folder).join("OpenSSH").join(name)
+    folder.into()
+}
+
+fn system_tool(name: &str) -> PathBuf {
+    system_folder().join("OpenSSH").join(name)
 }
 
 /// Windows' ssh.exe, if it is installed and new enough to ask NexDesk its questions.
@@ -631,7 +732,7 @@ impl Helper {
 }
 
 /// "+" and the text, without leaving a copy behind.
-fn utf8(text: &[u16]) -> Zeroizing<Vec<u8>> {
+pub(crate) fn utf8(text: &[u16]) -> Zeroizing<Vec<u8>> {
     let mut out = Zeroizing::new(Vec::with_capacity(3 * text.len() + 2));
     out.push(b'+');
     for c in char::decode_utf16(text.iter().copied()) {
@@ -840,7 +941,7 @@ mod tests {
             Path::new(r"C:\ssh.exe"),
             &target,
             Path::new("l.log"),
-            Path::new("m"),
+            Some(Path::new("m")),
         );
         let proxy = list.iter().find_map(|a| a.strip_prefix("ProxyCommand="));
         let proxy = proxy.unwrap();

@@ -109,6 +109,8 @@ pub struct Connection {
     /// SSH: the file with the private key. Empty signs in with a password.
     pub key_file: String,
     pub serial: Serial,
+    /// The address of the network card that Wake on LAN wakes, as AA:BB:CC:DD:EE:FF. Empty until known.
+    pub mac: String,
     /// Unix seconds. Filled in by storage from the usage history and ignored when saving.
     pub last_used: Option<i64>,
 }
@@ -135,6 +137,7 @@ impl Default for Connection {
             gateway: None,
             key_file: String::new(),
             serial: Serial::default(),
+            mac: String::new(),
             last_used: None,
         }
     }
@@ -247,6 +250,8 @@ pub enum InvalidConnection {
     Resolution,
     #[error("the gateway or jump host is not an address")]
     Gateway,
+    #[error("the MAC address must have 12 digits, 0 to 9 and A to F")]
+    Mac,
 }
 
 /// One line without space around it. A line break would start a new setting in an .rdp file.
@@ -282,6 +287,10 @@ impl Connection {
             && Gateway::parse(gateway).is_none()
         {
             return Err(InvalidConnection::Gateway);
+        }
+        if !self.mac.is_empty() {
+            let mac = parse_mac(&self.mac).ok_or(InvalidConnection::Mac)?;
+            self.mac = mac_text(mac);
         }
         let number = self.host.strip_prefix("COM");
         let com_port = number.is_some_and(|n| n.parse::<u16>().is_ok());
@@ -351,6 +360,24 @@ impl Connection {
     }
 }
 
+/// Reads a network card's address, with any of the usual separators between the digits.
+pub fn parse_mac(text: &str) -> Option<[u8; 6]> {
+    let usual = |c: char| [':', '-', '.'].contains(&c) || c.is_whitespace();
+    let digits = text.replace(usual, "");
+    if digits.len() != 12 || !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let number = u64::from_str_radix(&digits, 16).ok()?;
+    let mac = number.to_be_bytes();
+    let mac = [mac[2], mac[3], mac[4], mac[5], mac[6], mac[7]];
+    // All zeros, and an address for a group of computers, belong to no network card.
+    (number != 0 && mac[0] & 1 == 0).then_some(mac)
+}
+
+pub fn mac_text(mac: [u8; 6]) -> String {
+    mac.map(|byte| format!("{byte:02X}")).join(":")
+}
+
 /// Splits comma-separated tags, dropping blanks and repeats.
 pub fn parse_tags(text: &str) -> Vec<String> {
     let mut tags: Vec<String> = Vec::new();
@@ -365,6 +392,29 @@ pub fn parse_tags(text: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_mac_address_is_read_in_every_usual_form() {
+        for text in [
+            "00:1b:21:3C:4d:5E",
+            "00-1B-21-3C-4D-5E",
+            "001b.213c.4d5e",
+            " 001B213C4D5E",
+        ] {
+            let mac = parse_mac(text).unwrap();
+            assert_eq!(mac_text(mac), "00:1B:21:3C:4D:5E", "{text}");
+        }
+        for text in [
+            "",
+            "00:1B:21:3C:4D",
+            "00:1B:21:3C:4D:5G",
+            "+01B213C4D5E",
+            "ff:ff:ff:ff:ff:ff",
+            "000000000000",
+        ] {
+            assert_eq!(parse_mac(text), None, "{text}");
+        }
+    }
 
     fn with_host(host: &str) -> Connection {
         Connection {

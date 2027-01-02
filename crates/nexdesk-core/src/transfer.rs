@@ -24,7 +24,7 @@ pub enum ImportError {
     Unknown,
 }
 
-const COLUMNS: [&str; 18] = [
+const COLUMNS: [&str; 19] = [
     "kind",
     "name",
     "host",
@@ -43,6 +43,7 @@ const COLUMNS: [&str; 18] = [
     "display",
     "key_file",
     "serial",
+    "mac",
 ];
 /// What the columns are called in files from other programs.
 const ALIASES: [(&str, &str); 6] = [
@@ -379,6 +380,7 @@ fn csv(text: &str, require_nla: bool) -> Result<Imported, ImportError> {
             }),
             key_file: get("key_file").to_owned(),
             serial: parse_serial(get("serial")),
+            mac: get("mac").to_owned(),
             last_used: None,
         });
     }
@@ -447,6 +449,7 @@ pub fn export_csv(connections: &[Connection], logins: &[Login], defaults: &[Defa
             ("display", display),
             ("key_file", c.key_file.clone()),
             ("serial", serial),
+            ("mac", c.mac.clone()),
         ]);
     }
     let rows: Vec<String> = rows.iter().map(|row| row.join(",")).collect();
@@ -609,6 +612,7 @@ mod tests {
                 key_file: r"C:\k".into(),
                 login: Some(0),
                 gateway: Some("a@jump:22".into()),
+                mac: "00:1B:21:3C:4D:5E".into(),
                 ..c.clone()
             },
             Connection {

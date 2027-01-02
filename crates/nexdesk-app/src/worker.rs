@@ -14,6 +14,8 @@ pub enum Command {
     /// With the login to save for it, if the user typed one.
     Save(Box<Connection>, Option<Credential>),
     Delete(i64),
+    /// The network card of a connection's server, with the host it was found for.
+    Learned(i64, String, String),
     /// The user connected, with what went wrong while saving the login, if anything.
     Used(i64, Option<CredentialError>),
     ForgetPassword(i64),
@@ -141,11 +143,18 @@ fn run(
     let (mut stored, mut problem) = (None, None);
     match command {
         Command::Load => {}
-        Command::Save(new, login) => {
+        Command::Save(mut new, login) => {
             let old = storage
                 .ranked(now)?
                 .into_iter()
                 .find(|c| c.id.is_some() && c.id == new.id);
+            // Another server has another network card, unless the user changed both.
+            if let Some(old) = &old
+                && old.host != new.host
+                && old.mac == new.mac
+            {
+                new.mac.clear();
+            }
             // A password must never go to another server or user than it was saved for.
             if let Some(old) = old
                 && server_and_user(&old) != server_and_user(&new)
@@ -157,6 +166,7 @@ fn run(
             stored = Some(id);
             problem = login.and_then(|login| logins.save(id, &login).err());
         }
+        Command::Learned(id, host, mac) => storage.learn_mac(id, &host, &mac)?,
         Command::Delete(id) => {
             // The password goes first: if that fails, the connection stays and can be deleted again.
             logins.delete(id)?;

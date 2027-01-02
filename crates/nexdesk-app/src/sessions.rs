@@ -3,8 +3,8 @@
 use crate::ui::{App, MainWindow, Popup, Session, Status, View};
 use crate::worker::{Command, Reply};
 use crate::{
-    STATE, address, check_servers, handle, host, overlays, send, set_rows, shortcuts, show_list,
-    shown_kind, ui, worker,
+    STATE, State, address, check_servers, handle, host, overlays, send, set_rows, shortcuts,
+    show_list, shown_kind, ui, worker,
 };
 use nexdesk_core::{Connection, Gateway, Kind};
 use nexdesk_credentials::{Credential, CredentialError, CredentialStore, WindowsStore, prompt};
@@ -198,14 +198,7 @@ fn connect(window: &MainWindow, id: i64) {
         let connection = connection.resolved(&state.shared, &state.defaults);
         let password = connection.password_id();
         let gateway = connection.gateway.as_deref().and_then(Gateway::parse);
-        let gateway_password = match &gateway {
-            None => None,
-            // A key file also opens the jump host.
-            Some(g) if g.username.is_empty() || !connection.key_file.is_empty() => password,
-            Some(g) => (state.shared.iter())
-                .find(|l| l.username.to_lowercase() == g.username.to_lowercase())
-                .map(|l| l.id),
-        };
+        let gateway_password = gateway_login(state, &connection, gateway.as_ref());
         let sessions = &mut state.sessions;
         sessions.generation += 1;
         let mut entry = Entry {
@@ -303,13 +296,28 @@ fn connect(window: &MainWindow, id: i64) {
     });
 }
 
-fn sign_in_text(window: &MainWindow, host: &str) -> String {
+/// Where the password for the gateway or jump host of a resolved connection is saved.
+pub fn gateway_login(state: &State, c: &Connection, gateway: Option<&Gateway>) -> Option<i64> {
+    let gateway = gateway?;
+    // A key file also opens the jump host.
+    if gateway.username.is_empty() || !c.key_file.is_empty() {
+        return c.password_id();
+    }
+    let name = gateway.username.to_lowercase();
+    let login = state
+        .shared
+        .iter()
+        .find(|l| l.username.to_lowercase() == name);
+    login.map(|l| l.id)
+}
+
+pub fn sign_in_text(window: &MainWindow, host: &str) -> String {
     let app = window.global::<App>();
     app.invoke_sign_in_text(host.into()).to_string()
 }
 
 /// Finds the login for the gateway or jump host. `None` means cancelled. Blocks.
-fn sign_in_gateway(
+pub fn sign_in_gateway(
     gateway: &Gateway,
     connection: &Connection,
     login: &Credential,
@@ -350,7 +358,7 @@ fn sign_in_gateway(
 
 /// Finds the login: the saved one, or what the user types, with the error if Windows could not save
 /// or delete it. `None` means cancelled. Blocks.
-fn sign_in(
+pub fn sign_in(
     connection: &Connection,
     parent: isize,
     message: &str,
@@ -832,7 +840,9 @@ pub fn update_view(window: &MainWindow) {
         let mut live = false;
         for tab in &sessions.tabs {
             if let Some(session) = &tab.session {
-                let visible = Some(tab.id) == shown && tab.status == Status::Live;
+                let visible = Some(tab.id) == shown
+                    && tab.status == Status::Live
+                    && app.get_popup() != Popup::Files;
                 session.set_visible(visible);
                 session.set_full_screen(sessions.full);
                 live |= visible;

@@ -1,6 +1,8 @@
 // NexDesk, KG Tech
 import { Palette } from "std-widgets.slint";
 import { Tokens, Icons } from "tokens.slint";
+import { FilesDialog } from "files.slint";
+import { Maintain } from "maintain.slint";
 import { Button, Dot, Heading, Icon, Label, Logo, Look, NavItem, Note, Press, Status } from "controls.slint";
 import { App, Kind, Popup, PortProblem, View } from "app.slint";
 import { Home } from "home.slint";
@@ -297,6 +299,10 @@ export component MainWindow inherits Window {
                             alignment: center;
                             Button { text: root.roomy ? "Ctrl+Alt+Del" : ""; label: "Ctrl+Alt+Del"; icon: Icons.keyboard; look: Look.ghost; clicked => { App.ctrl-alt-del(); } }
                         }
+                        if root.live && App.current.kind == Kind.ssh: VerticalLayout {
+                            alignment: center;
+                            Button { text: root.roomy ? @tr("Files") : ""; label: @tr("Files"); icon: Icons.folder; look: Look.ghost; clicked => { App.open-files(App.current.id); } }
+                        }
                         if root.live: VerticalLayout {
                             alignment: center;
                             Button { text: root.roomy ? @tr("Full screen") : ""; label: @tr("Full screen"); icon: Icons.full; look: Look.ghost; clicked => { App.toggle-full(); } }
@@ -371,4 +377,6 @@ export component MainWindow inherits Window {
     if App.popup == Popup.changed-key: ChangedKey { }
     if App.popup == Popup.group: GroupDefaults { }
     if App.popup == Popup.import: ImportDialog { }
+    if App.popup == Popup.maintain: Maintain { }
+    if App.popup == Popup.files: FilesDialog { }
 }

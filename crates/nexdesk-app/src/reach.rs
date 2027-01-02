@@ -9,7 +9,7 @@ pub type Server = (String, u16);
 
 const PATIENCE: Duration = Duration::from_secs(3);
 
-fn answers((host, port): &Server) -> bool {
+pub fn answers((host, port): &Server) -> bool {
     (host.as_str(), *port)
         .to_socket_addrs()
         .is_ok_and(|mut all| all.any(|a| TcpStream::connect_timeout(&a, PATIENCE).is_ok()))
