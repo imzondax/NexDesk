@@ -60,4 +60,4 @@ Signing in can take over a session that is already open on that server.
 37. [ ] Add a shared login, and use it for two servers. Change the password in Settings: both connect with the new one.
 38. [ ] Give a group a login and turn its clipboard off. A server in the group signs in with that login, and copying does not work.
 39. [ ] Turn on logs and run a few commands over SSH. The file is readable and has no colour codes.
-40. [ ] With another window behind NexDesk, it shows faintly through the home page, Settings and terminals, but not through a remote desktop, also after switching back and forth and in full screen. Turn off "Transparency effects" in Windows: nothing shows through.
+40. [ ] With another window behind NexDesk, it shows faintly and blurred through the home page, Settings and terminals, but not through a remote desktop, also after switching back and forth and in full screen. Turn off "Transparency effects" in Windows: nothing shows through.

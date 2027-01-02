@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::*;
 use windows::Win32::Graphics::Gdi::{CreateRectRgn, DeleteObject};
-use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
 use windows::Win32::System::Threading::{
     CreateMutexW, GetCurrentProcess, SetProcessWorkingSetSize,
@@ -21,7 +21,7 @@ use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetActiveWindow, GetFocus, SetFocus};
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::*;
-use windows::core::{BOOL, HSTRING, PCWSTR, PWSTR, w};
+use windows::core::{BOOL, HSTRING, PCWSTR, PWSTR, s, w};
 
 #[derive(Default)]
 struct Host {
@@ -96,7 +96,7 @@ pub fn release_startup_memory() {
     let _ = unsafe { SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX) };
 }
 
-/// Whether the windows behind show where the main window is not fully painted.
+/// Whether the windows behind show, blurred, where the main window is not fully painted.
 pub fn see_through(on: bool) {
     // SAFETY: passes a valid structure, and the region is deleted after use. Failure only leaves
     // the window as it was.
@@ -117,6 +117,51 @@ pub fn see_through(on: bool) {
         };
         let _ = DwmEnableBlurBehindWindow(hwnd(), &blur);
         let _ = DeleteObject(region.into());
+    }
+    blur(on);
+}
+
+/// Blurs what is behind the window. Windows' documented blur, DWMWA_SYSTEMBACKDROP_TYPE, paints so
+/// much grey on top that nothing shows through. Without this function, what is behind is sharp.
+fn blur(on: bool) {
+    #[repr(C)]
+    struct Accent {
+        state: u32,
+        flags: u32,
+        color: u32,
+        animation: u32,
+    }
+    #[repr(C)]
+    struct Attribute {
+        id: u32,
+        data: *mut Accent,
+        size: usize,
+    }
+    const WCA_ACCENT_POLICY: u32 = 19;
+    const ACCENT_ENABLE_BLURBEHIND: u32 = 3;
+    type SetAttribute = unsafe extern "system" fn(HWND, *mut Attribute) -> BOOL;
+
+    let mut accent = Accent {
+        state: if on { ACCENT_ENABLE_BLURBEHIND } else { 0 },
+        flags: 0,
+        color: 0,
+        animation: 0,
+    };
+    let mut attribute = Attribute {
+        id: WCA_ACCENT_POLICY,
+        data: &raw mut accent,
+        size: size_of::<Accent>(),
+    };
+    // SAFETY: user32.dll stays loaded, and the function has had this form since Windows 10. It reads
+    // the structures before it returns.
+    unsafe {
+        let Ok(user32) = GetModuleHandleW(w!("user32.dll")) else {
+            return;
+        };
+        if let Some(set) = GetProcAddress(user32, s!("SetWindowCompositionAttribute")) {
+            let set: SetAttribute = std::mem::transmute(set);
+            let _ = set(hwnd(), &raw mut attribute);
+        }
     }
 }
 
